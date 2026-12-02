@@ -136,7 +136,7 @@ async function runGemini(userId: string, content: string) {
     return reservation.reason === "rate_limit" ? aiRateLimitResponse() : aiUsageLimitResponse()
   }
 
-  const geminiPrompt = `Extract the recipe from the following content and return ONLY a raw JSON object — no markdown fences, no extra text:
+  const geminiPrompt = `Extract the recipe from the following content (it may be a web page or a cooking assistant's chat reply; if it contains several recipes, extract the first complete one) and return ONLY a raw JSON object — no markdown fences, no extra text:
 {
   "title": "Recipe name",
   "ingredients": ["1 cup flour", "2 eggs"],
@@ -148,13 +148,25 @@ If no recipe is found, return: {"error": "no recipe found"}
 Content:
 ${content}`
 
-  const response = await ai.models.generateContent({
-    model: GEMINI_MODEL,
-    contents: [{ parts: [{ text: geminiPrompt }] }],
-  })
-  await checkAiUsageAnomaly(userId)
+  // Same pattern as /api/chat: a transient Gemini failure used to throw straight out
+  // of the handler as an unparseable 500. Return a clean JSON error instead so the
+  // import modal and the chat "Save recipe" button can show a friendly message.
+  let raw: string
+  try {
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: [{ parts: [{ text: geminiPrompt }] }],
+    })
+    await checkAiUsageAnomaly(userId)
+    raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}"
+  } catch (e) {
+    console.error("recipe import Gemini error:", e)
+    return NextResponse.json(
+      { error: "The AI is temporarily unavailable — please try again in a moment." },
+      { status: 503 },
+    )
+  }
 
-  const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}"
   const parsed = parseAiJsonObject(raw) as {
     title?: string
     ingredients?: string[]
