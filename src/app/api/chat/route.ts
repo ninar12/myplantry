@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai"
+import { ai, GEMINI_MODEL } from "@/lib/gemini"
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
@@ -6,7 +6,6 @@ import { supabase, getOrCreateUser } from "@/lib/supabase"
 import { PantryItem } from "@/lib/types"
 import { reserveAiUsage, checkAiUsageAnomaly, aiUsageLimitResponse, aiRateLimitResponse } from "@/lib/aiUsage"
 
-const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_GEMINI_API_KEY! })
 
 interface Message {
   role: "user" | "assistant"
@@ -68,7 +67,7 @@ Give practical, specific cooking advice. Reference actual items from their pantr
   let reply: string
   try {
     const chat = ai.chats.create({
-      model: "gemini-3.8-flash",
+      model: GEMINI_MODEL,
       config: { systemInstruction },
       history,
     })

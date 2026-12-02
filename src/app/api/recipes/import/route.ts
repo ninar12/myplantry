@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai"
+import { ai, GEMINI_MODEL } from "@/lib/gemini"
 import { NextRequest, NextResponse } from "next/server"
 import { parseAiJsonObject } from "@/lib/parseAiResponse"
 import { getServerSession } from "next-auth"
@@ -9,7 +9,6 @@ import { reserveAiUsage, checkAiUsageAnomaly, aiUsageLimitResponse, aiRateLimitR
 
 export const maxDuration = 30
 
-const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_GEMINI_API_KEY! })
 
 interface RecipeJsonLd {
   "@type"?: string | string[]
@@ -150,7 +149,7 @@ Content:
 ${content}`
 
   const response = await ai.models.generateContent({
-    model: "gemini-3.8-flash",
+    model: GEMINI_MODEL,
     contents: [{ parts: [{ text: geminiPrompt }] }],
   })
   await checkAiUsageAnomaly(userId)

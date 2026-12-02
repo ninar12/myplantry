@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai"
+import { ai, GEMINI_MODEL } from "@/lib/gemini"
 import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { getServerSession } from "next-auth"
@@ -11,7 +11,6 @@ import {
   aiRateLimitResponse,
 } from "@/lib/aiUsage"
 
-const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_GEMINI_API_KEY! })
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -54,7 +53,7 @@ Given the food item "${name}", return ONLY a raw JSON object. No markdown, no fe
 All values assume: fresh from purchase, properly stored, unopened unless noted.`
 
   const responsePromise = ai.models.generateContent({
-    model: "gemini-3.8-flash",
+    model: GEMINI_MODEL,
     contents: [{ parts: [{ text: prompt }] }],
   })
 

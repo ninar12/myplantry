@@ -1,13 +1,11 @@
-import { GoogleGenAI } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
 import { parseAiJsonArray } from "@/lib/parseAiResponse";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getOrCreateUser } from "@/lib/supabase";
 import { getUserPlan, limitReachedResponse } from "@/lib/subscription";
+import { ai, GEMINI_MODEL, GEMINI_FALLBACK_MODEL } from "@/lib/gemini";
 import { reserveAiUsage, checkAiUsageAnomaly, aiUsageLimitResponse, aiRateLimitResponse } from "@/lib/aiUsage";
-
-const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_GEMINI_API_KEY! });
 
 const PROMPTS = {
   receipt: `You are a grocery receipt parser. Extract every food or household item purchased.
@@ -60,40 +58,73 @@ export async function POST(req: NextRequest) {
     return reservation.reason === "rate_limit" ? aiRateLimitResponse() : aiUsageLimitResponse();
   }
 
-  const { image, mimeType, type } = await req.json();
-  const imageType = (type as keyof typeof PROMPTS) ?? "receipt";
+  let body: { image?: unknown; mimeType?: unknown; type?: unknown };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "That photo couldn't be read. Try a smaller photo." }, { status: 400 });
+  }
+  const { image, mimeType, type } = body;
+  if (typeof image !== "string" || !image) {
+    return NextResponse.json({ error: "No photo was received. Please try again." }, { status: 400 });
+  }
+  const imageType: keyof typeof PROMPTS =
+    typeof type === "string" && type in PROMPTS ? (type as keyof typeof PROMPTS) : "receipt";
   const prompt = PROMPTS[imageType] + SHARED_OUTPUT_INSTRUCTIONS;
 
-  const response = await ai.models.generateContent({
-    model: "gemini-3.8-flash",
-    contents: [
-      {
-        parts: [
-          { inlineData: { mimeType: mimeType ?? "image/jpeg", data: image } },
-          { text: prompt },
-        ],
-      },
-    ],
-  });
+  const contents = [
+    {
+      parts: [
+        { inlineData: { mimeType: typeof mimeType === "string" ? mimeType : "image/jpeg", data: image } },
+        { text: prompt },
+      ],
+    },
+  ];
+
+  // Previously any Gemini failure was an uncaught exception: the route returned a bare
+  // 500, the client couldn't parse it, and the scan silently added nothing. Now we retry
+  // once on the fallback model and return a readable error if both fail.
+  let raw: string;
+  try {
+    let response;
+    try {
+      response = await ai.models.generateContent({ model: GEMINI_MODEL, contents });
+    } catch (primaryError) {
+      console.error(`scan-image Gemini error on ${GEMINI_MODEL}, retrying on ${GEMINI_FALLBACK_MODEL}:`, primaryError);
+      response = await ai.models.generateContent({ model: GEMINI_FALLBACK_MODEL, contents });
+    }
+    raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "[]";
+  } catch (e) {
+    console.error("scan-image Gemini error:", e);
+    return NextResponse.json(
+      { error: "The AI scanner is temporarily unavailable. Please try again in a moment." },
+      { status: 503 }
+    );
+  }
   await checkAiUsageAnomaly(userId);
 
-  const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "[]";
   const parsed = parseAiJsonArray(raw);
   const now = Date.now();
 
-  const items = parsed.map((item) => {
+  const items = parsed.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
     const entry = item as Record<string, unknown>;
-    const shelfLifeDays = typeof entry.shelf_life_days === "number" ? entry.shelf_life_days : 7;
-    return {
-      name: entry.name,
-      category: entry.category,
-      quantity: entry.quantity,
+    const name = typeof entry.name === "string" ? entry.name.trim() : "";
+    if (!name) return [];
+    const shelfLifeDays =
+      typeof entry.shelf_life_days === "number" && entry.shelf_life_days > 0 ? entry.shelf_life_days : 7;
+    const quantity =
+      typeof entry.quantity === "number" && entry.quantity >= 1 ? Math.round(entry.quantity) : 1;
+    return [{
+      name,
+      category: typeof entry.category === "string" ? entry.category : "other",
+      quantity,
       expiration_date: new Date(now + shelfLifeDays * 24 * 60 * 60 * 1000).toISOString(),
       location:
         entry.location === "pantry" || entry.location === "freezer"
           ? entry.location
           : "fridge",
-    };
+    }];
   });
 
   return NextResponse.json({ items });

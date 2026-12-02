@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { ai, GEMINI_MODEL } from "@/lib/gemini";
 import { NextRequest, NextResponse } from "next/server";
 import { parseAiJsonObject } from "@/lib/parseAiResponse";
 import { PantryItem } from "@/lib/types";
@@ -8,7 +8,6 @@ import { getOrCreateUser, supabase } from "@/lib/supabase";
 import { checkLimit, limitReachedResponse } from "@/lib/subscription";
 import { reserveAiUsage, checkAiUsageAnomaly, aiUsageLimitResponse, aiRateLimitResponse } from "@/lib/aiUsage";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_GEMINI_API_KEY! });
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -75,7 +74,7 @@ ${userGuidance}Return ONLY a raw JSON object — no markdown fences, no extra te
 pantry_matches must list each ingredient name that comes from the user's pantry (normalized, lowercase).`;
 
   const response = await ai.models.generateContent({
-    model: "gemini-3.8-flash",
+    model: GEMINI_MODEL,
     contents: [{ parts: [{ text: prompt }] }],
   });
   await checkAiUsageAnomaly(userId);
