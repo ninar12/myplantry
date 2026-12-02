@@ -12,6 +12,10 @@ import { PantryItem, GroceryItem, Recipe, SavedRecipe } from "@/lib/types"
 interface PantryContextType {
   items: PantryItem[]
   addItem: (item: Omit<PantryItem, "id">) => Promise<PantryItem | undefined>
+  // Adds items the server already saved (e.g. from a photo scan) to local state.
+  mergeItems: (items: PantryItem[]) => void
+  // Re-reads the pantry from the server, e.g. after a scan finished while the app was away.
+  refreshItems: () => Promise<void>
   removeItem: (id: string) => void
   updateItem: (id: string, updates: Partial<Omit<PantryItem, "id">>) => Promise<void>
   upgradeResource: string | null
@@ -69,6 +73,22 @@ export function PantryProvider({ children }: { children: ReactNode }) {
     if (data.error === "limit_reached") { setUpgradeResource(data.resource); return }
     if (data.item) setItems((prev) => [...prev, data.item])
     return data.item
+  }
+
+  const mergeItems = (added: PantryItem[]) => {
+    setItems((prev) => {
+      const ids = new Set(prev.map((i) => i.id))
+      return [...prev, ...added.filter((i) => !ids.has(i.id))]
+    })
+  }
+
+  const refreshItems = async () => {
+    try {
+      const data = await fetch("/api/pantry").then((r) => r.json())
+      if (data.items) setItems(data.items)
+    } catch {
+      // keep what we have
+    }
   }
 
   const removeItem = (id: string) => {
@@ -259,6 +279,8 @@ export function PantryProvider({ children }: { children: ReactNode }) {
       value={{
         items,
         addItem,
+        mergeItems,
+        refreshItems,
         removeItem,
         updateItem,
         upgradeResource,
