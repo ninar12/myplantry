@@ -1,25 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { Camera, Receipt, PencilLine, ChevronLeft, Loader2, Sparkles, Refrigerator, Package, Snowflake } from "lucide-react";
+import { Camera, ReceiptText, PencilLine, ChevronLeft, ChevronRight, Loader2, Sparkles, Refrigerator, Package, Snowflake } from "lucide-react";
 import { usePantry } from "@/context/PantryContext";
 import PhotoUploadStub from "@/components/PhotoUploadStub";
 import { fetchShelfLife, pickShelfLifeDays, StorageLocation } from "@/lib/shelfLife";
 
 type BulkMode = "image" | "receipt" | "manual";
 
+// Receipt scanning is the fastest way to stock up, so it gets its own featured button
+// (also used as a shortcut from the Single tab) instead of sitting in the plain list.
 const OPTIONS = [
   {
     id: "image" as BulkMode,
     icon: Camera,
     label: "Scan Items",
     description: "Photo of your fridge or pantry shelf",
-  },
-  {
-    id: "receipt" as BulkMode,
-    icon: Receipt,
-    label: "Scan Receipt",
-    description: "Grocery receipt — paper or on screen",
   },
   {
     id: "manual" as BulkMode,
@@ -29,9 +25,34 @@ const OPTIONS = [
   },
 ];
 
-export default function BulkAddIngredients() {
+export function ScanReceiptButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full flex items-center gap-4 p-4 rounded-2xl bg-primary text-primary-foreground text-left shadow-sm hover:bg-secondary active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary/40 focus-visible:ring-offset-2 transition-all group"
+    >
+      <div className="w-12 h-12 rounded-xl bg-white/15 flex items-center justify-center flex-shrink-0">
+        <ReceiptText className="w-6 h-6" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="font-semibold text-base leading-tight">Scan a receipt</p>
+        <p className="text-primary-foreground/75 text-xs mt-1">
+          Snap your grocery receipt and we&apos;ll add every item
+        </p>
+      </div>
+      <ChevronRight className="w-5 h-5 flex-shrink-0 opacity-70 group-hover:translate-x-0.5 transition-transform" />
+    </button>
+  );
+}
+
+export default function BulkAddIngredients({
+  initialMode = null,
+}: {
+  initialMode?: BulkMode | null;
+}) {
   const { addItem } = usePantry();
-  const [mode, setMode] = useState<BulkMode | null>(null);
+  const [mode, setMode] = useState<BulkMode | null>(initialMode);
   const [text, setText] = useState("");
   const [location, setLocation] = useState<StorageLocation>("fridge");
   const [isLoading, setIsLoading] = useState(false);
@@ -96,6 +117,7 @@ export default function BulkAddIngredients() {
       {/* Option picker */}
       {!mode && (
         <div className="flex flex-col gap-2">
+          <ScanReceiptButton onClick={() => setMode("receipt")} />
           {OPTIONS.map(({ id, icon: Icon, label, description }) => (
             <button
               key={id}

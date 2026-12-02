@@ -19,7 +19,7 @@ import SavedRecipes from "@/components/SavedRecipes"
 import RecipeGenerator from "@/components/RecipeGenerator"
 import CookingConsultant from "@/components/CookingConsultant"
 import AddIngredient from "@/components/AddIngredient"
-import BulkAddIngredients from "@/components/BulkAddIngredients"
+import BulkAddIngredients, { ScanReceiptButton } from "@/components/BulkAddIngredients"
 import UpgradePrompt from "@/components/UpgradePrompt"
 import ProfilePage from "@/components/ProfilePage"
 import BugReportModal from "@/components/BugReportModal"
@@ -42,6 +42,8 @@ export default function DashboardShell({
   const [active, setActive] = useState<Section>("pantry")
   const [showAdd, setShowAdd] = useState(false)
   const [addMode, setAddMode] = useState<"single" | "bulk">("single")
+  // Which bulk option to open straight into (e.g. the receipt shortcut), or null for the picker
+  const [bulkStart, setBulkStart] = useState<"receipt" | null>(null)
   const [showBetaBanner, setShowBetaBanner] = useState(true)
   const [showBugReport, setShowBugReport] = useState(false)
   const { data: session } = useSession()
@@ -239,20 +241,12 @@ export default function DashboardShell({
                 </div>
               )}
             </div>
-            {active === "pantry" && (
+            {active === "pantry" && !showAdd && (
               <button
-                onClick={() => setShowAdd((v) => !v)}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-colors shadow-sm self-start ${
-                  showAdd
-                    ? "bg-[#003527]/8 text-[#003527] hover:bg-[#003527]/12"
-                    : "bg-[#003527] text-white hover:bg-[#2b6954]"
-                }`}>
-                {showAdd ? (
-                  <X className="w-4 h-4" />
-                ) : (
-                  <Plus className="w-4 h-4" />
-                )}
-                {showAdd ? "Close" : "Add Item"}
+                onClick={() => setShowAdd(true)}
+                className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all shadow-sm self-start bg-[#003527] text-white hover:bg-[#2b6954] active:scale-[0.98]">
+                <Plus className="w-4 h-4" />
+                Add Item
               </button>
             )}
           </div>
@@ -262,18 +256,26 @@ export default function DashboardShell({
             <div className="flex flex-col gap-6">
               {showAdd && (
                 <div className="bg-white rounded-2xl shadow-sm border border-[#003527]/10 overflow-hidden">
-                  {/* Mode toggle */}
-                  <div className="flex items-center justify-between px-5 py-4 border-b border-[#003527]/10">
-                    <h2 className="font-semibold text-[#003527]">
-                      Add to{" "}
-                      {displayName
-                        ? `${displayName.split(" ")[0]}'s Kitchen Stash`
-                        : "Kitchen Stash"}
-                    </h2>
-                    <div className="flex gap-1 bg-[#003527]/5 p-1 rounded-lg">
+                  {/* Header: title + close, then mode toggle */}
+                  <div className="px-4 sm:px-5 pt-3 pb-4 border-b border-[#003527]/10">
+                    <div className="flex items-center justify-between gap-3">
+                      <h2 className="font-semibold text-[#003527] min-w-0">
+                        Add to{" "}
+                        {displayName
+                          ? `${displayName.split(" ")[0]}'s Kitchen Stash`
+                          : "Kitchen Stash"}
+                      </h2>
+                      <button
+                        onClick={() => setShowAdd(false)}
+                        aria-label="Close add item"
+                        className="-mr-2 w-11 h-11 shrink-0 flex items-center justify-center rounded-full text-[#003527]/50 hover:text-[#003527] hover:bg-[#003527]/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary/30 transition-colors">
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
+                    <div className="flex gap-1 bg-[#003527]/5 p-1 rounded-xl w-fit">
                       <button
                         onClick={() => setAddMode("single")}
-                        className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                        className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                           addMode === "single"
                             ? "bg-[#003527] text-white shadow-sm"
                             : "text-[#003527]/60 hover:text-[#003527]"
@@ -281,8 +283,8 @@ export default function DashboardShell({
                         Single
                       </button>
                       <button
-                        onClick={() => setAddMode("bulk")}
-                        className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                        onClick={() => { setBulkStart(null); setAddMode("bulk") }}
+                        className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                           addMode === "bulk"
                             ? "bg-[#003527] text-white shadow-sm"
                             : "text-[#003527]/60 hover:text-[#003527]"
@@ -293,9 +295,19 @@ export default function DashboardShell({
                   </div>
                   <div className="p-5">
                     {addMode === "single" ? (
-                      <AddIngredient />
+                      <div className="flex flex-col gap-4">
+                        <ScanReceiptButton
+                          onClick={() => { setBulkStart("receipt"); setAddMode("bulk") }}
+                        />
+                        <div className="flex items-center gap-3 text-xs text-[#003527]/40">
+                          <span className="h-px flex-1 bg-[#003527]/10" />
+                          or add one item
+                          <span className="h-px flex-1 bg-[#003527]/10" />
+                        </div>
+                        <AddIngredient />
+                      </div>
                     ) : (
-                      <BulkAddIngredients />
+                      <BulkAddIngredients key={bulkStart ?? "picker"} initialMode={bulkStart} />
                     )}
                   </div>
                 </div>
