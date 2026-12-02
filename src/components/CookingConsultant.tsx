@@ -1,14 +1,28 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
-import { Send, Loader2, ChefHat, User, Trash2 } from "lucide-react"
+import { Send, Loader2, ChefHat, User, Trash2, BookmarkPlus, Check } from "lucide-react"
+import Link from "next/link"
 import { usePantry } from "@/context/PantryContext"
 import ReactMarkdown from "react-markdown"
+import { looksLikeRecipe } from "@/lib/looksLikeRecipe"
 
 interface Message {
   role: "user" | "assistant"
   content: string
 }
+
+type SaveState =
+  | { status: "saving" }
+  | { status: "saved"; recipeId: string }
+  | { status: "error"; message: string; upgrade?: boolean }
+
+// How long after a question we keep waiting for its reply to be saved server-side.
+// The chat route can run for up to 60s, plus a little slack.
+const PENDING_REPLY_WINDOW_MS = 90_000
+
+const toMessages = (list: { role: string; content: string }[]): Message[] =>
+  list.map((m) => ({ role: m.role as "user" | "assistant", content: m.content }))
 
 const SUGGESTED_CHIPS = [
   "Recipe Adjustments",
@@ -23,14 +37,63 @@ export default function CookingConsultant({
 }: {
   alwaysOpen?: boolean
 }) {
-  const { items } = usePantry()
+  const { items, addSavedRecipe } = usePantry()
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState("")
   const [isTyping, setIsTyping] = useState(false)
   const [isLoadingHistory, setIsLoadingHistory] = useState(true)
   const [isClearing, setIsClearing] = useState(false)
+  // Keyed by message index. Messages are only ever appended (or all cleared), so an
+  // index stays pointing at the same reply for the life of the conversation.
+  const [saveStates, setSaveStates] = useState<Record<number, SaveState>>({})
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  // Polls history until the reply to `question` has been saved, then shows it. Returns
+  // false if it doesn't arrive in time (e.g. the AI failed), so the caller can show an
+  // error. Also checks right away whenever the app comes back to the foreground.
+  const waitingRef = useRef(false)
+  const waitForSavedReply = async (question: string): Promise<boolean> => {
+    if (waitingRef.current) return false
+    waitingRef.current = true
+    setIsTyping(true)
+    let wake: () => void = () => {}
+    const onVisible = () => {
+      if (document.visibilityState === "visible") wake()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    try {
+      const deadline = Date.now() + PENDING_REPLY_WINDOW_MS
+      while (Date.now() < deadline) {
+        try {
+          const res = await fetch("/api/chat/history")
+          if (res.ok) {
+            const { messages: history } = await res.json()
+            const list: { role: string; content: string }[] = history ?? []
+            let q = -1
+            for (let i = list.length - 1; i >= 0; i--) {
+              if (list[i].role === "user" && list[i].content === question) { q = i; break }
+            }
+            if (q >= 0 && list.slice(q + 1).some((m) => m.role === "assistant")) {
+              setMessages(toMessages(list))
+              return true
+            }
+          }
+        } catch {
+          // still offline or suspended; try again shortly
+        }
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, 3000)
+          wake = () => { clearTimeout(t); resolve() }
+        })
+      }
+      return false
+    } finally {
+      document.removeEventListener("visibilitychange", onVisible)
+      waitingRef.current = false
+      setIsTyping(false)
+    }
+  }
 
   // Load persisted history on mount
   useEffect(() => {
@@ -40,10 +103,18 @@ export default function CookingConsultant({
         if (res.ok) {
           const { messages: history } = await res.json()
           if (history?.length > 0) {
-            setMessages(history.map((m: { role: string; content: string }) => ({
-              role: m.role as "user" | "assistant",
-              content: m.content,
-            })))
+            setMessages(toMessages(history))
+            // Came back (or reloaded) while a question was still being answered: the
+            // server saves the question first and the reply when it's done, so show the
+            // typing dots and pick the reply up when it lands.
+            const last = history[history.length - 1]
+            if (
+              last?.role === "user" &&
+              last.created_at &&
+              Date.now() - new Date(last.created_at).getTime() < PENDING_REPLY_WINDOW_MS
+            ) {
+              void waitForSavedReply(last.content)
+            }
           }
         }
       } catch {
@@ -74,11 +145,20 @@ export default function CookingConsultant({
     setIsTyping(true)
 
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: newMessages, pantryItems: items }),
-      })
+      let res: Response
+      try {
+        res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: newMessages, pantryItems: items }),
+        })
+      } catch {
+        // On iPhone, leaving the app or locking the screen drops this request. The
+        // server keeps working and saves the reply, so wait for it to show up in
+        // history instead of reporting an error.
+        if (await waitForSavedReply(text)) return
+        throw new Error("chat request failed")
+      }
       // Previously this skipped straight to res.json() regardless of status, so a
       // rate-limit (429) or AI-unavailable (503) response would either render an
       // undefined message bubble or only hit the catch block if the body happened
@@ -87,8 +167,12 @@ export default function CookingConsultant({
         const data = await res.json().catch(() => null)
         throw new Error(data?.error ?? "chat request failed")
       }
-      const { reply } = await res.json()
-      setMessages((prev) => [...prev, { role: "assistant", content: reply }])
+      const data = await res.json().catch(() => null)
+      if (!data) {
+        if (await waitForSavedReply(text)) return
+        throw new Error("chat request failed")
+      }
+      setMessages((prev) => [...prev, { role: "assistant", content: data.reply }])
     } catch (e) {
       const message =
         e instanceof Error && e.message && e.message !== "chat request failed"
@@ -106,12 +190,51 @@ export default function CookingConsultant({
     }
   }
 
+  // Sends the reply text through the existing recipe importer, which has Gemini pull
+  // out a clean title / ingredients / steps and stores it in saved_recipes — the same
+  // place recipes from the generator and URL import land, so it shows up under Recipes.
+  const saveRecipeFromReply = async (idx: number, content: string) => {
+    const current = saveStates[idx]
+    if (current?.status === "saving" || current?.status === "saved") return
+    setSaveStates((prev) => ({ ...prev, [idx]: { status: "saving" } }))
+    try {
+      const res = await fetch("/api/recipes/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: content }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.recipe) {
+        let message = "Couldn't save this one. Please try again."
+        let upgrade = false
+        if (data?.error === "limit_reached") {
+          message = "You've reached the saved recipe limit on your plan."
+          upgrade = true
+        } else if (res.status === 422) {
+          message = "I couldn't find a full recipe in this reply."
+        } else if (typeof data?.error === "string") {
+          message = data.error
+        }
+        setSaveStates((prev) => ({ ...prev, [idx]: { status: "error", message, upgrade } }))
+        return
+      }
+      addSavedRecipe(data.recipe)
+      setSaveStates((prev) => ({ ...prev, [idx]: { status: "saved", recipeId: data.recipe.id } }))
+    } catch {
+      setSaveStates((prev) => ({
+        ...prev,
+        [idx]: { status: "error", message: "Network error. Please try again." },
+      }))
+    }
+  }
+
   const clearHistory = async () => {
     if (!confirm("Clear your entire conversation history?")) return
     setIsClearing(true)
     try {
       await fetch("/api/chat/history", { method: "DELETE" })
       setMessages([])
+      setSaveStates({})
     } catch {
       // silently fail
     } finally {
@@ -260,6 +383,12 @@ export default function CookingConsultant({
                     {msg.content}
                   </ReactMarkdown>
                 )}
+                {msg.role === "assistant" && looksLikeRecipe(msg.content) && (
+                  <SaveRecipeAction
+                    state={saveStates[idx]}
+                    onSave={() => saveRecipeFromReply(idx, msg.content)}
+                  />
+                )}
               </div>
             </div>
           ))
@@ -310,6 +439,57 @@ export default function CookingConsultant({
           <Send className="w-4 h-4" />
         </button>
       </div>
+    </div>
+  )
+}
+
+function SaveRecipeAction({ state, onSave }: { state?: SaveState; onSave: () => void }) {
+  if (state?.status === "saved") {
+    return (
+      <div className="mt-3 pt-3 flex flex-wrap items-center gap-2 border-t border-foreground/10">
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary">
+          <Check className="w-4 h-4" aria-hidden="true" />
+          Saved to your recipes
+        </span>
+        <Link
+          href={`/dashboard/recipes/${state.recipeId}`}
+          className="text-xs font-semibold underline underline-offset-2 text-foreground hover:text-secondary focus:outline-none focus:ring-2 focus:ring-secondary/30 rounded">
+          View recipe
+        </Link>
+      </div>
+    )
+  }
+
+  const saving = state?.status === "saving"
+  return (
+    <div className="mt-3 pt-3 flex flex-col items-start gap-1.5 border-t border-foreground/10">
+      <button
+        type="button"
+        onClick={onSave}
+        disabled={saving}
+        className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:brightness-105 active:scale-[0.98] transition-all focus:outline-none focus:ring-2 focus:ring-secondary/30 disabled:opacity-70 disabled:cursor-wait">
+        {saving ? (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            Saving recipe…
+          </>
+        ) : (
+          <>
+            <BookmarkPlus className="w-4 h-4" aria-hidden="true" />
+            {state?.status === "error" ? "Try saving again" : "Save recipe"}
+          </>
+        )}
+      </button>
+      {state?.status === "error" && (
+        <p className="text-xs text-red-600" role="alert">
+          {state.message}{" "}
+          {state.upgrade && (
+            <Link href="/upgrade" className="font-semibold underline underline-offset-2">
+              Upgrade
+            </Link>
+          )}
+        </p>
+      )}
     </div>
   )
 }
