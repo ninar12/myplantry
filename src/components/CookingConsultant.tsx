@@ -4,8 +4,8 @@ import { useState, useRef, useEffect } from "react"
 import { Send, Loader2, ChefHat, User, Trash2, BookmarkPlus, Check } from "lucide-react"
 import Link from "next/link"
 import { usePantry } from "@/context/PantryContext"
-import ReactMarkdown from "react-markdown"
-import { looksLikeRecipe } from "@/lib/looksLikeRecipe"
+import ReactMarkdown, { type Components } from "react-markdown"
+import { splitRecipeSections } from "@/lib/splitRecipeSections"
 
 interface Message {
   role: "user" | "assistant"
@@ -43,9 +43,9 @@ export default function CookingConsultant({
   const [isTyping, setIsTyping] = useState(false)
   const [isLoadingHistory, setIsLoadingHistory] = useState(true)
   const [isClearing, setIsClearing] = useState(false)
-  // Keyed by message index. Messages are only ever appended (or all cleared), so an
-  // index stays pointing at the same reply for the life of the conversation.
-  const [saveStates, setSaveStates] = useState<Record<number, SaveState>>({})
+  // Keyed by "<message index>:<recipe section index>". Messages are only ever appended
+  // (or all cleared), so a key keeps pointing at the same recipe for the conversation.
+  const [saveStates, setSaveStates] = useState<Record<string, SaveState>>({})
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -193,7 +193,9 @@ export default function CookingConsultant({
   // Sends the reply text through the existing recipe importer, which has Gemini pull
   // out a clean title / ingredients / steps and stores it in saved_recipes — the same
   // place recipes from the generator and URL import land, so it shows up under Recipes.
-  const saveRecipeFromReply = async (idx: number, content: string) => {
+  // A reply with several recipes is split first (splitRecipeSections), and each recipe
+  // is sent on its own, so it becomes its own entry in Recipes.
+  const saveRecipeFromReply = async (idx: string, content: string) => {
     const current = saveStates[idx]
     if (current?.status === "saving" || current?.status === "saved") return
     setSaveStates((prev) => ({ ...prev, [idx]: { status: "saving" } }))
@@ -211,7 +213,7 @@ export default function CookingConsultant({
           message = "You've reached the saved recipe limit on your plan."
           upgrade = true
         } else if (res.status === 422) {
-          message = "I couldn't find a full recipe in this reply."
+          message = "I couldn't find a full recipe here."
         } else if (typeof data?.error === "string") {
           message = data.error
         }
@@ -362,32 +364,22 @@ export default function CookingConsultant({
                     : { background: "#f5f3ef", color: "#1b1c1a", borderBottomLeftRadius: "4px" }
                 }>
                 {msg.role === "user" ? msg.content : (
-                  <ReactMarkdown
-                    components={{
-                      p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
-                      ul: ({ children }) => <ul className="list-disc pl-4 mb-2 space-y-0.5">{children}</ul>,
-                      ol: ({ children }) => <ol className="list-decimal pl-4 mb-2 space-y-0.5">{children}</ol>,
-                      li: ({ children }) => <li className="leading-snug">{children}</li>,
-                      h1: ({ children }) => <p className="font-bold text-base mb-1" style={{ color: "#003527" }}>{children}</p>,
-                      h2: ({ children }) => <p className="font-bold text-base mb-1" style={{ color: "#003527" }}>{children}</p>,
-                      h3: ({ children }) => <p className="font-semibold mb-1" style={{ color: "#003527" }}>{children}</p>,
-                      strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-                      code: ({ children }) => (
-                        <code className="font-mono text-xs px-1.5 py-0.5 rounded" style={{ background: "#e8e4de" }}>{children}</code>
-                      ),
-                      pre: ({ children }) => (
-                        <pre className="font-mono text-xs p-3 rounded-xl overflow-x-auto mb-2" style={{ background: "#e8e4de" }}>{children}</pre>
-                      ),
-                    }}
-                  >
-                    {msg.content}
-                  </ReactMarkdown>
-                )}
-                {msg.role === "assistant" && looksLikeRecipe(msg.content) && (
-                  <SaveRecipeAction
-                    state={saveStates[idx]}
-                    onSave={() => saveRecipeFromReply(idx, msg.content)}
-                  />
+                  splitRecipeSections(msg.content).map((section, sIdx, sections) => {
+                    const key = `${idx}:${sIdx}`
+                    const multiple = sections.filter((x) => x.isRecipe).length > 1
+                    return (
+                      <div key={sIdx} className={sIdx > 0 ? "mt-3" : undefined}>
+                        <ReactMarkdown components={MARKDOWN_COMPONENTS}>{section.text}</ReactMarkdown>
+                        {section.isRecipe && (
+                          <SaveRecipeAction
+                            state={saveStates[key]}
+                            multiple={multiple}
+                            onSave={() => saveRecipeFromReply(key, section.text)}
+                          />
+                        )}
+                      </div>
+                    )
+                  })
                 )}
               </div>
             </div>
@@ -443,7 +435,32 @@ export default function CookingConsultant({
   )
 }
 
-function SaveRecipeAction({ state, onSave }: { state?: SaveState; onSave: () => void }) {
+const MARKDOWN_COMPONENTS: Components = {
+  p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+  ul: ({ children }) => <ul className="list-disc pl-4 mb-2 space-y-0.5">{children}</ul>,
+  ol: ({ children }) => <ol className="list-decimal pl-4 mb-2 space-y-0.5">{children}</ol>,
+  li: ({ children }) => <li className="leading-snug">{children}</li>,
+  h1: ({ children }) => <p className="font-bold text-base mb-1" style={{ color: "#003527" }}>{children}</p>,
+  h2: ({ children }) => <p className="font-bold text-base mb-1" style={{ color: "#003527" }}>{children}</p>,
+  h3: ({ children }) => <p className="font-semibold mb-1" style={{ color: "#003527" }}>{children}</p>,
+  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+  code: ({ children }) => (
+    <code className="font-mono text-xs px-1.5 py-0.5 rounded" style={{ background: "#e8e4de" }}>{children}</code>
+  ),
+  pre: ({ children }) => (
+    <pre className="font-mono text-xs p-3 rounded-xl overflow-x-auto mb-2" style={{ background: "#e8e4de" }}>{children}</pre>
+  ),
+}
+
+function SaveRecipeAction({
+  state,
+  onSave,
+  multiple = false,
+}: {
+  state?: SaveState
+  onSave: () => void
+  multiple?: boolean
+}) {
   if (state?.status === "saved") {
     return (
       <div className="mt-3 pt-3 flex flex-wrap items-center gap-2 border-t border-foreground/10">
@@ -476,7 +493,7 @@ function SaveRecipeAction({ state, onSave }: { state?: SaveState; onSave: () => 
         ) : (
           <>
             <BookmarkPlus className="w-4 h-4" aria-hidden="true" />
-            {state?.status === "error" ? "Try saving again" : "Save recipe"}
+            {state?.status === "error" ? "Try saving again" : multiple ? "Save this recipe" : "Save recipe"}
           </>
         )}
       </button>
