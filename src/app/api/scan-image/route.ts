@@ -2,10 +2,24 @@ import { NextRequest, NextResponse } from "next/server";
 import { parseAiJsonArray } from "@/lib/parseAiResponse";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getOrCreateUser } from "@/lib/supabase";
+import { supabase, getOrCreateUser } from "@/lib/supabase";
 import { getUserPlan, limitReachedResponse } from "@/lib/subscription";
 import { ai, GEMINI_MODEL, GEMINI_FALLBACK_MODEL } from "@/lib/gemini";
 import { reserveAiUsage, checkAiUsageAnomaly, aiUsageLimitResponse, aiRateLimitResponse } from "@/lib/aiUsage";
+import { keepAlive } from "@/lib/keepAlive";
+import { splitScannedItems } from "@/lib/scanDedupe";
+
+// A receipt or fridge photo can take Gemini 10–30s (more with the fallback retry).
+// 60s is the most every Vercel plan allows, so the scan isn't cut off mid-way.
+export const maxDuration = 60;
+
+type ScannedItem = {
+  name: string;
+  category: string;
+  quantity: number;
+  expiration_date: string;
+  location: "fridge" | "pantry" | "freezer";
+};
 
 const PROMPTS = {
   receipt: `You are a grocery receipt parser. Extract every food or household item purchased.
@@ -81,6 +95,26 @@ export async function POST(req: NextRequest) {
     },
   ];
 
+  // The scan runs to completion server-side, including adding the items to the pantry,
+  // so leaving the app mid-scan no longer loses the result: the items are in the pantry
+  // when the user comes back. The response is the same shape the client always got,
+  // plus `saved` (whether the server added them), which items it added, and which it
+  // skipped as already in the pantry.
+  const work = runScan(userId, contents);
+  const result = await keepAlive(work);
+  if ("error" in result) {
+    return NextResponse.json({ error: result.error }, { status: 503 });
+  }
+  return NextResponse.json(result);
+}
+
+async function runScan(
+  userId: string,
+  contents: { parts: ({ inlineData: { mimeType: string; data: string } } | { text: string })[] }[],
+): Promise<
+  | { error: string }
+  | { items: ScannedItem[]; saved: boolean; added: unknown[]; duplicates: ScannedItem[] }
+> {
   // Previously any Gemini failure was an uncaught exception: the route returned a bare
   // 500, the client couldn't parse it, and the scan silently added nothing. Now we retry
   // once on the fallback model and return a readable error if both fail.
@@ -96,17 +130,14 @@ export async function POST(req: NextRequest) {
     raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "[]";
   } catch (e) {
     console.error("scan-image Gemini error:", e);
-    return NextResponse.json(
-      { error: "The AI scanner is temporarily unavailable. Please try again in a moment." },
-      { status: 503 }
-    );
+    return { error: "The AI scanner is temporarily unavailable. Please try again in a moment." };
   }
   await checkAiUsageAnomaly(userId);
 
   const parsed = parseAiJsonArray(raw);
   const now = Date.now();
 
-  const items = parsed.flatMap((item) => {
+  const items: ScannedItem[] = parsed.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const entry = item as Record<string, unknown>;
     const name = typeof entry.name === "string" ? entry.name.trim() : "";
@@ -127,5 +158,45 @@ export async function POST(req: NextRequest) {
     }];
   });
 
-  return NextResponse.json({ items });
+  if (items.length === 0) return { items, saved: true, added: [], duplicates: [] };
+
+  const { data: existing, error: existingError } = await supabase
+    .from("pantry_items")
+    .select("name")
+    .eq("user_id", userId);
+  if (existingError) {
+    // Can't check for duplicates, so don't add anything; the client falls back to
+    // adding the items itself the way it used to.
+    console.error("scan-image pantry lookup error:", existingError);
+    return { items, saved: false, added: [], duplicates: [] };
+  }
+
+  const { fresh, duplicates } = splitScannedItems(
+    items,
+    (existing ?? []).map((r: { name: string }) => r.name),
+  );
+
+  let added: unknown[] = [];
+  if (fresh.length > 0) {
+    const { data, error } = await supabase
+      .from("pantry_items")
+      .insert(fresh.map((i) => ({ user_id: userId, ...i, opened: false })))
+      .select();
+    if (error) {
+      console.error("scan-image pantry insert error:", error);
+      return { items, saved: false, added: [], duplicates: [] };
+    }
+    added = (data ?? []).map((row) => ({
+      id: row.id,
+      name: row.name,
+      category: row.category,
+      quantity: row.quantity,
+      amount: row.amount ?? undefined,
+      opened: row.opened,
+      expiration_date: new Date(row.expiration_date).toISOString(),
+      location: row.location,
+    }));
+  }
+
+  return { items, saved: true, added, duplicates };
 }

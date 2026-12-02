@@ -5,23 +5,16 @@ import { authOptions } from "@/lib/auth"
 import { supabase, getOrCreateUser } from "@/lib/supabase"
 import { PantryItem } from "@/lib/types"
 import { reserveAiUsage, checkAiUsageAnomaly, aiUsageLimitResponse, aiRateLimitResponse } from "@/lib/aiUsage"
+import { keepAlive } from "@/lib/keepAlive"
+
+// Gemini replies can take well over Vercel's 10s Hobby default. 60s is the most every
+// plan allows, so a slow reply still finishes and gets saved.
+export const maxDuration = 60
 
 
 interface Message {
   role: "user" | "assistant"
   content: string
-}
-
-// Inserts sequentially, not as one batched array insert — Postgres evaluates now()
-// once per statement, so a single multi-row insert gives the user message and its
-// assistant reply the exact same created_at. /api/chat/history sorts by created_at
-// with no secondary tiebreaker, so on a tie the reply can sort before the question
-// it's answering, making the conversation look unanswered when reloaded. Two
-// statements means two distinct timestamps and a stable chronological order.
-async function saveMessages(userId: string, messages: { role: string; content: string }[]) {
-  for (const m of messages) {
-    await supabase.from("chat_messages").insert({ user_id: userId, role: m.role, content: m.content })
-  }
 }
 
 export async function POST(req: NextRequest) {
@@ -64,42 +57,51 @@ Give practical, specific cooking advice. Reference actual items from their pantr
 
   const lastMessage = messages[messages.length - 1]
 
-  let reply: string
-  try {
-    const chat = ai.chats.create({
-      model: GEMINI_MODEL,
-      config: { systemInstruction },
-      history,
-    })
+  // Save the question before calling Gemini. If the phone drops the connection while
+  // the AI is thinking, the conversation still has the question, and the client can
+  // tell from history that a reply is on its way.
+  const { error: saveUserError } = await supabase
+    .from("chat_messages")
+    .insert({ user_id: userId, role: "user", content: lastMessage.content })
+  if (saveUserError) console.error("chat save error (user):", saveUserError)
 
-    const response = await chat.sendMessage({ message: lastMessage.content })
-    await checkAiUsageAnomaly(userId)
-    reply =
-      response.candidates?.[0]?.content?.parts?.[0]?.text ??
-      "Sorry, I couldn't generate a response."
-  } catch (e) {
-    // Gemini is intermittently flaky (timeouts, transient 503s, etc.) — without this,
-    // any hiccup here was an uncaught exception that surfaced as a raw 500, which the
-    // frontend couldn't parse as JSON and showed as a generic failure. Now it's a clean,
-    // expected error response instead.
-    console.error("chat Gemini error:", e)
+  // Everything from here runs to completion even if the user leaves the app: the reply
+  // is generated and saved server-side, and shows up from /api/chat/history on return.
+  const work = (async (): Promise<string | null> => {
+    let reply: string
+    try {
+      const chat = ai.chats.create({
+        model: GEMINI_MODEL,
+        config: { systemInstruction },
+        history,
+      })
+
+      const response = await chat.sendMessage({ message: lastMessage.content })
+      await checkAiUsageAnomaly(userId)
+      reply =
+        response.candidates?.[0]?.content?.parts?.[0]?.text ??
+        "Sorry, I couldn't generate a response."
+    } catch (e) {
+      // Gemini is intermittently flaky (timeouts, transient 503s, etc.).
+      console.error("chat Gemini error:", e)
+      return null
+    }
+
+    // Saved as its own statement after the question, so it always gets a later
+    // created_at and sorts after the question in /api/chat/history.
+    const { error } = await supabase
+      .from("chat_messages")
+      .insert({ user_id: userId, role: "assistant", content: reply })
+    if (error) console.error("chat save error (assistant):", error)
+    return reply
+  })()
+
+  const reply = await keepAlive(work)
+  if (reply === null) {
     return NextResponse.json(
       { error: "The AI is temporarily unavailable — please try again in a moment." },
       { status: 503 }
     )
   }
-
-  // Persist both the user message and assistant reply before returning — on Vercel's
-  // serverless runtime, unawaited work isn't guaranteed to complete after the response
-  // is sent, so this must be awaited even though a save failure shouldn't fail the reply.
-  try {
-    await saveMessages(userId, [
-      { role: "user", content: lastMessage.content },
-      { role: "assistant", content: reply },
-    ])
-  } catch (e) {
-    console.error("chat save error:", e)
-  }
-
   return NextResponse.json({ reply })
 }
