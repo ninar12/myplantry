@@ -3,6 +3,7 @@
 import { useRef, useState } from "react"
 import { Camera, Receipt, PencilLine, Loader2, Sparkles, X, CheckCircle2, AlertTriangle } from "lucide-react"
 import { usePantry } from "@/context/PantryContext"
+import type { PantryItem } from "@/lib/types"
 
 type ScanType = "receipt" | "fridge" | "handwritten"
 
@@ -15,6 +16,15 @@ interface ScannedItem {
   opened?: boolean
 }
 
+// Thrown when the connection drops mid-scan, which is what happens on iPhone when you
+// switch apps or lock the screen. The server keeps going and adds the items itself,
+// so this is not a failure: the items arrive in the pantry shortly.
+class ScanInterrupted extends Error {}
+
+type ScanResult =
+  | { saved: true; added: PantryItem[]; duplicates: ScannedItem[] }
+  | { saved: false; items: ScannedItem[] }
+
 const toLocation = (loc: string): "fridge" | "pantry" | "freezer" =>
   loc === "pantry" || loc === "freezer" ? loc : "fridge"
 
@@ -23,12 +33,13 @@ export default function PhotoUploadStub({
 }: {
   scanType?: ScanType
 }) {
-  const { addItem, checkPantryDuplicate } = usePantry()
+  const { addItem, mergeItems, refreshItems, checkPantryDuplicate } = usePantry()
   const [scanProgress, setScanProgress] = useState<{ current: number; total: number } | null>(null)
   const [skippedItems, setSkippedItems] = useState<ScannedItem[]>([])
   const [showSkippedBanner, setShowSkippedBanner] = useState(false)
   const [addedCount, setAddedCount] = useState<number | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
+  const [scanInterrupted, setScanInterrupted] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   // Phone photos (especially iPhone receipts) can be several MB, which is slow to upload
@@ -66,7 +77,7 @@ export default function PhotoUploadStub({
       img.src = url
     })
 
-  const scanFile = async (file: File): Promise<ScannedItem[]> => {
+  const scanFile = async (file: File): Promise<ScanResult> => {
     let payload: { base64: string; mimeType: string }
     try {
       payload = await fileToBase64(file)
@@ -82,7 +93,12 @@ export default function PhotoUploadStub({
         body: JSON.stringify({ image: payload.base64, mimeType: payload.mimeType, type: scanType }),
       })
     } catch {
-      throw new Error("Couldn't reach MyPlantry. Check your connection and try again.")
+      // Offline before we even started: a real failure. Otherwise the request was
+      // dropped while in flight and the server is most likely still finishing it.
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        throw new Error("Couldn't reach MyPlantry. Check your connection and try again.")
+      }
+      throw new ScanInterrupted()
     }
 
     const data = await res.json().catch(() => null)
@@ -91,10 +107,37 @@ export default function PhotoUploadStub({
       if (res.status === 413) throw new Error("That photo is too large. Try a smaller photo.")
       throw new Error(typeof data?.error === "string" ? data.error : "Something went wrong scanning that photo. Please try again.")
     }
-    const items: unknown = data?.items
-    return Array.isArray(items)
-      ? items.filter((i): i is ScannedItem => !!i && typeof i.name === "string" && i.name.trim() !== "")
-      : []
+    if (!data) throw new ScanInterrupted()
+
+    const valid = (list: unknown): ScannedItem[] =>
+      Array.isArray(list)
+        ? list.filter((i): i is ScannedItem => !!i && typeof i.name === "string" && i.name.trim() !== "")
+        : []
+
+    if (data.saved === true) {
+      return {
+        saved: true,
+        added: Array.isArray(data.added) ? (data.added as PantryItem[]) : [],
+        duplicates: valid(data.duplicates),
+      }
+    }
+    return { saved: false, items: valid(data.items) }
+  }
+
+  // After an interrupted scan, pull the pantry again a few times (and whenever the app
+  // comes back to the foreground) so the items the server added show up on their own.
+  const watchForBackgroundScan = () => {
+    const delays = [4000, 15000, 40000, 70000]
+    const timers = delays.map((d) => setTimeout(() => void refreshItems(), d))
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshItems()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    setTimeout(() => {
+      timers.forEach(clearTimeout)
+      document.removeEventListener("visibilitychange", onVisible)
+    }, 90000)
+    void refreshItems()
   }
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -106,51 +149,52 @@ export default function PhotoUploadStub({
     setSkippedItems([])
     setAddedCount(null)
     setScanError(null)
+    setScanInterrupted(false)
 
     try {
-      const allItems: ScannedItem[] = []
+      let addedTotal = 0
+      let foundTotal = 0
       let failures = 0
+      let interrupted = 0
       let lastError = ""
+      const duplicates: ScannedItem[] = []
+      const toAddHere: ScannedItem[] = []
 
       for (let i = 0; i < files.length; i++) {
         setScanProgress({ current: i + 1, total: files.length })
         try {
-          allItems.push(...(await scanFile(files[i])))
+          const result = await scanFile(files[i])
+          if (result.saved) {
+            mergeItems(result.added)
+            addedTotal += result.added.length
+            foundTotal += result.added.length + result.duplicates.length
+            duplicates.push(...result.duplicates)
+          } else {
+            foundTotal += result.items.length
+            toAddHere.push(...result.items)
+          }
         } catch (err) {
-          failures++
-          lastError = err instanceof Error ? err.message : String(err)
+          if (err instanceof ScanInterrupted) {
+            interrupted++
+          } else {
+            failures++
+            lastError = err instanceof Error ? err.message : String(err)
+          }
         }
       }
 
-      if (failures === files.length) {
-        setScanError(lastError)
-        return
-      }
-      if (allItems.length === 0) {
-        setScanError("We couldn't find any items in that photo. Try a clearer, well-lit shot.")
-        return
-      }
-      if (failures > 0) {
-        setScanError(`${failures} of ${files.length} photos couldn't be scanned: ${lastError}`)
+      if (interrupted > 0) {
+        setScanInterrupted(true)
+        watchForBackgroundScan()
       }
 
-      // Deduplicate within batch and against existing pantry
-      const newItems: ScannedItem[] = []
-      const duplicates: ScannedItem[] = []
-      const seenNames = new Set<string>()
-
-      for (const item of allItems) {
-        const key = item.name.toLowerCase()
-        if (seenNames.has(key)) continue
-        seenNames.add(key)
+      // The server couldn't save these itself (rare), so add them from here the way we
+      // always used to, skipping anything already in the pantry.
+      for (const item of toAddHere) {
         if (checkPantryDuplicate(item.name)) {
           duplicates.push(item)
-        } else {
-          newItems.push(item)
+          continue
         }
-      }
-
-      for (const item of newItems) {
         await addItem({
           name: item.name,
           category: item.category,
@@ -159,9 +203,22 @@ export default function PhotoUploadStub({
           location: toLocation(item.location),
           opened: item.opened ?? false,
         })
+        addedTotal++
       }
 
-      setAddedCount(newItems.length)
+      if (failures === files.length) {
+        setScanError(lastError)
+        return
+      }
+      if (interrupted === 0 && foundTotal === 0) {
+        setScanError("We couldn't find any items in that photo. Try a clearer, well-lit shot.")
+        return
+      }
+      if (failures > 0) {
+        setScanError(`${failures} of ${files.length} photos couldn't be scanned: ${lastError}`)
+      }
+
+      if (addedTotal > 0 || interrupted === 0) setAddedCount(addedTotal)
       if (duplicates.length > 0) {
         setSkippedItems(duplicates)
         setShowSkippedBanner(true)
@@ -280,6 +337,19 @@ export default function PhotoUploadStub({
           <p className="flex-1">{scanError}</p>
           <button onClick={() => setScanError(null)} className="shrink-0" aria-label="Dismiss error">
             <X className="w-4 h-4 text-red-400 hover:text-red-600" />
+          </button>
+        </div>
+      )}
+
+      {scanInterrupted && (
+        <div role="status" className="bg-secondary/10 border border-secondary/20 rounded-xl px-4 py-3 text-sm text-foreground flex items-start gap-2">
+          <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-secondary" />
+          <p className="flex-1">
+            The scan kept going while you were away. Its items will appear in your pantry
+            in a moment. If nothing shows up within a minute, try scanning again.
+          </p>
+          <button onClick={() => setScanInterrupted(false)} className="shrink-0 p-1 -m-1" aria-label="Dismiss">
+            <X className="w-4 h-4 text-muted-foreground hover:text-foreground" />
           </button>
         </div>
       )}

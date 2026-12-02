@@ -17,6 +17,13 @@ type SaveState =
   | { status: "saved"; recipeId: string }
   | { status: "error"; message: string; upgrade?: boolean }
 
+// How long after a question we keep waiting for its reply to be saved server-side.
+// The chat route can run for up to 60s, plus a little slack.
+const PENDING_REPLY_WINDOW_MS = 90_000
+
+const toMessages = (list: { role: string; content: string }[]): Message[] =>
+  list.map((m) => ({ role: m.role as "user" | "assistant", content: m.content }))
+
 const SUGGESTED_CHIPS = [
   "Recipe Adjustments",
   "Ingredient Substitutions",
@@ -42,6 +49,52 @@ export default function CookingConsultant({
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
+  // Polls history until the reply to `question` has been saved, then shows it. Returns
+  // false if it doesn't arrive in time (e.g. the AI failed), so the caller can show an
+  // error. Also checks right away whenever the app comes back to the foreground.
+  const waitingRef = useRef(false)
+  const waitForSavedReply = async (question: string): Promise<boolean> => {
+    if (waitingRef.current) return false
+    waitingRef.current = true
+    setIsTyping(true)
+    let wake: () => void = () => {}
+    const onVisible = () => {
+      if (document.visibilityState === "visible") wake()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    try {
+      const deadline = Date.now() + PENDING_REPLY_WINDOW_MS
+      while (Date.now() < deadline) {
+        try {
+          const res = await fetch("/api/chat/history")
+          if (res.ok) {
+            const { messages: history } = await res.json()
+            const list: { role: string; content: string }[] = history ?? []
+            let q = -1
+            for (let i = list.length - 1; i >= 0; i--) {
+              if (list[i].role === "user" && list[i].content === question) { q = i; break }
+            }
+            if (q >= 0 && list.slice(q + 1).some((m) => m.role === "assistant")) {
+              setMessages(toMessages(list))
+              return true
+            }
+          }
+        } catch {
+          // still offline or suspended; try again shortly
+        }
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, 3000)
+          wake = () => { clearTimeout(t); resolve() }
+        })
+      }
+      return false
+    } finally {
+      document.removeEventListener("visibilitychange", onVisible)
+      waitingRef.current = false
+      setIsTyping(false)
+    }
+  }
+
   // Load persisted history on mount
   useEffect(() => {
     async function loadHistory() {
@@ -50,10 +103,18 @@ export default function CookingConsultant({
         if (res.ok) {
           const { messages: history } = await res.json()
           if (history?.length > 0) {
-            setMessages(history.map((m: { role: string; content: string }) => ({
-              role: m.role as "user" | "assistant",
-              content: m.content,
-            })))
+            setMessages(toMessages(history))
+            // Came back (or reloaded) while a question was still being answered: the
+            // server saves the question first and the reply when it's done, so show the
+            // typing dots and pick the reply up when it lands.
+            const last = history[history.length - 1]
+            if (
+              last?.role === "user" &&
+              last.created_at &&
+              Date.now() - new Date(last.created_at).getTime() < PENDING_REPLY_WINDOW_MS
+            ) {
+              void waitForSavedReply(last.content)
+            }
           }
         }
       } catch {
@@ -84,11 +145,20 @@ export default function CookingConsultant({
     setIsTyping(true)
 
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: newMessages, pantryItems: items }),
-      })
+      let res: Response
+      try {
+        res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: newMessages, pantryItems: items }),
+        })
+      } catch {
+        // On iPhone, leaving the app or locking the screen drops this request. The
+        // server keeps working and saves the reply, so wait for it to show up in
+        // history instead of reporting an error.
+        if (await waitForSavedReply(text)) return
+        throw new Error("chat request failed")
+      }
       // Previously this skipped straight to res.json() regardless of status, so a
       // rate-limit (429) or AI-unavailable (503) response would either render an
       // undefined message bubble or only hit the catch block if the body happened
@@ -97,8 +167,12 @@ export default function CookingConsultant({
         const data = await res.json().catch(() => null)
         throw new Error(data?.error ?? "chat request failed")
       }
-      const { reply } = await res.json()
-      setMessages((prev) => [...prev, { role: "assistant", content: reply }])
+      const data = await res.json().catch(() => null)
+      if (!data) {
+        if (await waitForSavedReply(text)) return
+        throw new Error("chat request failed")
+      }
+      setMessages((prev) => [...prev, { role: "assistant", content: data.reply }])
     } catch (e) {
       const message =
         e instanceof Error && e.message && e.message !== "chat request failed"
