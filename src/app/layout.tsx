@@ -1,24 +1,31 @@
 import type { Metadata } from "next"
-import { Outfit, Plus_Jakarta_Sans, Manrope } from "next/font/google"
+import localFont from "next/font/local"
 import "./globals.css"
 import Providers from "@/components/Providers"
 import { Analytics } from "@vercel/analytics/next"
 
-const outfit = Outfit({
+// Fonts are self-hosted from @fontsource-variable packages instead of next/font/google,
+// so builds don't depend on downloading from Google Fonts (which started crashing
+// next/font's Google loader in Dec 2026).
+const outfit = localFont({
+  src: "../../node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2",
   variable: "--font-outfit",
-  subsets: ["latin"],
+  weight: "100 900",
+  display: "swap",
 })
 
-const plusJakartaSans = Plus_Jakarta_Sans({
+const plusJakartaSans = localFont({
+  src: "../../node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2",
   variable: "--font-plus-jakarta",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "200 800",
+  display: "swap",
 })
 
-const manrope = Manrope({
+const manrope = localFont({
+  src: "../../node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2",
   variable: "--font-manrope",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "200 800",
+  display: "swap",
 })
 
 export const metadata: Metadata = {
