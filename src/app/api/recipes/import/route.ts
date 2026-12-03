@@ -1,5 +1,7 @@
 import { ai, GEMINI_MODEL } from "@/lib/gemini"
-import { NextRequest, NextResponse } from "next/server"
+import { ThinkingLevel } from "@google/genai"
+import { NextRequest, NextResponse, after } from "next/server"
+import { parseRecipeText } from "@/lib/parseRecipeText"
 import { parseAiJsonObject } from "@/lib/parseAiResponse"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
@@ -124,7 +126,12 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.text?.trim()) {
-    return runGemini(userId, body.text.trim().slice(0, 6000))
+    // Kitchen AI replies are usually laid out as title + ingredients + steps already.
+    // Reading that directly saves instantly; only looser text needs a Gemini call.
+    const text = body.text.trim()
+    const parsed = parseRecipeText(text)
+    if (parsed) return saveAndReturn(userId, parsed.title, parsed.ingredients, parsed.instructions)
+    return runGemini(userId, text.slice(0, 6000))
   }
 
   return NextResponse.json({ error: "Provide either a url or text" }, { status: 400 })
@@ -151,13 +158,26 @@ ${content}`
   // Same pattern as /api/chat: a transient Gemini failure used to throw straight out
   // of the handler as an unparseable 500. Return a clean JSON error instead so the
   // import modal and the chat "Save recipe" button can show a friendly message.
-  let raw: string
-  try {
-    const response = await ai.models.generateContent({
+  // Extraction is copying, not reasoning: low thinking and JSON mode make it several
+  // times faster. If the model rejects that config, retry once with the defaults.
+  const generate = (fast: boolean) =>
+    ai.models.generateContent({
       model: GEMINI_MODEL,
       contents: [{ parts: [{ text: geminiPrompt }] }],
+      config: fast
+        ? { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+        : undefined,
     })
-    await checkAiUsageAnomaly(userId)
+
+  let raw: string
+  try {
+    let response
+    try {
+      response = await generate(true)
+    } catch (e) {
+      console.error("recipe import fast Gemini call failed, retrying with defaults:", e)
+      response = await generate(false)
+    }
     raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}"
   } catch (e) {
     console.error("recipe import Gemini error:", e)
@@ -165,6 +185,14 @@ ${content}`
       { error: "The AI is temporarily unavailable — please try again in a moment." },
       { status: 503 },
     )
+  }
+
+  // The anomaly check only alerts; run it after the response instead of making the
+  // user wait for it.
+  try {
+    after(() => checkAiUsageAnomaly(userId))
+  } catch {
+    void checkAiUsageAnomaly(userId)
   }
 
   const parsed = parseAiJsonObject(raw) as {
