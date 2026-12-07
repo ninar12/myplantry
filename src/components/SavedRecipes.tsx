@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { usePantry } from "@/context/PantryContext";
+import { pantryMatch } from "@/lib/ingredientMatch";
 import Image from "next/image";
 import { Trash2, Sparkles, X, Search, Link, FileText, Loader2 } from "lucide-react";
 
@@ -269,7 +270,15 @@ function SkeletonCard() {
 }
 
 export default function SavedRecipes() {
-  const { savedRecipes, removeSavedRecipe } = usePantry();
+  const { savedRecipes, removeSavedRecipe, items } = usePantry();
+  // Match % is worked out from the pantry as it is now, not when the recipe was saved.
+  const liveMatches = useMemo(
+    () => new Map(savedRecipes.map((r) => {
+      const m = pantryMatch(r.ingredients, items);
+      return [r.id, m.counted > 0 ? m.percentage : null] as const;
+    })),
+    [savedRecipes, items]
+  );
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState<Filter>("all");
@@ -281,11 +290,11 @@ export default function SavedRecipes() {
       const q = search.trim().toLowerCase();
       list = list.filter((r) => r.title.toLowerCase().includes(q));
     }
-    if (activeFilter === "high-match") list = list.filter((r) => (r.match_percentage ?? 0) >= 80);
+    if (activeFilter === "high-match") list = list.filter((r) => (liveMatches.get(r.id) ?? 0) >= 80);
     if (activeFilter === "quick") list = list.filter((r) => r.ingredients.length <= 6);
     if (activeFilter === "recent") list = list.slice(0, 6);
     return list;
-  }, [savedRecipes, search, activeFilter]);
+  }, [savedRecipes, search, activeFilter, liveMatches]);
 
   if (savedRecipes.length === 0) {
     return (
@@ -403,12 +412,12 @@ export default function SavedRecipes() {
                     >
                       <Sparkles className="w-2.5 h-2.5" /> AI
                     </span>
-                    {recipe.match_percentage && (
+                    {liveMatches.get(recipe.id) != null && (
                       <span
                         className="text-[10px] font-bold px-2 py-0.5 rounded-full"
                         style={{ background: "#cce6d9", color: "#003527" }}
                       >
-                        {recipe.match_percentage}% match
+                        {liveMatches.get(recipe.id)}% match
                       </span>
                     )}
                   </div>

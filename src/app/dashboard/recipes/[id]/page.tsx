@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Sparkles, Trash2, Loader2 } from "lucide-react";
+import { ArrowLeft, Sparkles, Trash2, Loader2 } from "lucide-react";
 import { SavedRecipe } from "@/lib/types";
 import { usePantry } from "@/context/PantryContext";
+import { RecipeIngredients, useLiveMatch } from "@/components/RecipeIngredients";
 
 export default function RecipeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -27,6 +28,8 @@ export default function RecipeDetailPage() {
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));
   }, [id]);
+
+  const liveMatch = useLiveMatch(recipe?.ingredients ?? []);
 
   const handleDelete = () => {
     removeSavedRecipe(id);
@@ -86,12 +89,12 @@ export default function RecipeDetailPage() {
                 >
                   <Sparkles className="w-2.5 h-2.5" /> Saved recipe
                 </span>
-                {recipe.match_percentage && (
+                {liveMatch !== null && (
                   <span
                     className="text-[10px] font-bold px-2 py-0.5 rounded-full"
                     style={{ background: "rgba(255,255,255,0.2)", color: "#ffffff" }}
                   >
-                    {recipe.match_percentage}% match
+                    {liveMatch}% match
                   </span>
                 )}
               </div>
@@ -113,18 +116,7 @@ export default function RecipeDetailPage() {
             {/* Ingredients */}
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-widest mb-3" style={{ color: "#707974" }}>Ingredients</p>
-              <div className="flex flex-wrap gap-2">
-                {recipe.ingredients.map((ing, idx) => (
-                  <span
-                    key={idx}
-                    className="rounded-full px-3 py-1.5 text-sm flex items-center gap-1.5"
-                    style={{ background: "#f5f3ef", color: "#1b1c1a" }}
-                  >
-                    <CheckCircle2 className="w-3 h-3 flex-shrink-0" style={{ color: "#2b6954" }} />
-                    {ing}
-                  </span>
-                ))}
-              </div>
+              <RecipeIngredients ingredients={recipe.ingredients} />
             </div>
 
             {/* Instructions */}

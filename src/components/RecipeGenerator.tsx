@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef } from "react";
 import { usePantry } from "@/context/PantryContext";
-import { Sparkles, Loader2, BookmarkPlus, BookmarkCheck, CheckCircle2, Leaf, AlertTriangle } from "lucide-react";
+import { RecipeIngredients, useLiveMatch } from "@/components/RecipeIngredients";
+import { Sparkles, Loader2, BookmarkPlus, BookmarkCheck, Leaf, AlertTriangle } from "lucide-react";
 
 export default function RecipeGenerator() {
   const { generateRecipe, isGenerating, recipes, saveRecipe, savedRecipes, items } = usePantry();
@@ -16,6 +17,8 @@ export default function RecipeGenerator() {
   const isAlreadySaved = latestRecipe
     ? savedRecipes.some((r) => r.title === latestRecipe.title)
     : false;
+
+  const liveMatch = useLiveMatch(latestRecipe?.ingredients ?? []);
 
   const expiringItems = items.filter((item) => {
     const days = Math.ceil((new Date(item.expiration_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
@@ -87,7 +90,7 @@ export default function RecipeGenerator() {
                 onChange={(e) => setRecipePrompt(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !isGenerating && items.length > 0) {
-                    generateRecipe(recipePrompt || undefined).then(() => setRecipePrompt(""));
+                    generateRecipe(recipePrompt || undefined).then(() => setRecipePrompt(""), () => {});
                   }
                 }}
                 placeholder="e.g. something cozy, pasta dish, 30-minute meal…"
@@ -101,7 +104,7 @@ export default function RecipeGenerator() {
                 onBlur={(e) => (e.target.style.background = "rgba(255,255,255,0.12)")}
               />
               <button
-                onClick={() => generateRecipe(recipePrompt || undefined).then(() => setRecipePrompt(""))}
+                onClick={() => generateRecipe(recipePrompt || undefined).then(() => setRecipePrompt(""), () => {})}
                 disabled={isGenerating || items.length === 0}
                 className="flex-shrink-0 flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold text-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ background: "#ffffff", color: "#003527" }}
@@ -198,12 +201,12 @@ export default function RecipeGenerator() {
                   >
                     <Sparkles className="w-2.5 h-2.5" /> Just generated
                   </span>
-                  {latestRecipe.match_percentage && (
+                  {liveMatch !== null && (
                     <span
                       className="text-[10px] font-bold px-2 py-0.5 rounded-full"
                       style={{ background: "#003527", color: "#ffffff" }}
                     >
-                      Top Match · {latestRecipe.match_percentage}%
+                      {liveMatch}% match
                     </span>
                   )}
                 </div>
@@ -221,17 +224,8 @@ export default function RecipeGenerator() {
 
             <div className="px-6 py-5">
               <p className="text-[10px] font-semibold uppercase tracking-widest mb-3" style={{ color: "#707974" }}>Ingredients</p>
-              <div className="flex flex-wrap gap-2 mb-6">
-                {latestRecipe.ingredients.map((ing, idx) => (
-                  <span
-                    key={idx}
-                    className="rounded-full px-3 py-1.5 text-sm flex items-center gap-1.5"
-                    style={{ background: "#f5f3ef", color: "#1b1c1a" }}
-                  >
-                    <CheckCircle2 className="w-3 h-3 flex-shrink-0" style={{ color: "#2b6954" }} />
-                    {ing}
-                  </span>
-                ))}
+              <div className="mb-6">
+                <RecipeIngredients ingredients={latestRecipe.ingredients} />
               </div>
 
               <div className="pt-5 mb-5" style={{ borderTop: "1px solid #f5f3ef" }}>
