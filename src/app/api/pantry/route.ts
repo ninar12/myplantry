@@ -3,6 +3,7 @@ import { authOptions } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { supabase, getOrCreateUser } from "@/lib/supabase";
 import { checkLimit, limitReachedResponse } from "@/lib/subscription";
+import { getPantryItems } from "@/lib/pantryItems";
 
 export const dynamic = "force-dynamic";
 
@@ -12,24 +13,12 @@ export async function GET() {
 
   const userId = await getOrCreateUser(session.user.email, session.user.name);
 
-  const { data, error } = await supabase
-    .from("pantry_items")
-    .select("*")
-    .eq("user_id", userId)
-    .order("expiration_date", { ascending: true });
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  const items = data.map((row) => ({
-    id: row.id,
-    name: row.name,
-    category: row.category,
-    quantity: row.quantity,
-    amount: row.amount ?? undefined,
-    opened: row.opened,
-    expiration_date: new Date(row.expiration_date).toISOString(),
-    location: row.location,
-  }));
+  let items;
+  try {
+    items = await getPantryItems(userId);
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+  }
 
   return NextResponse.json({ items });
 }
