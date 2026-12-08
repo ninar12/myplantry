@@ -37,7 +37,7 @@ export default function CookingConsultant({
 }: {
   alwaysOpen?: boolean
 }) {
-  const { items, addSavedRecipe } = usePantry()
+  const { addSavedRecipe } = usePantry()
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState("")
   const [isTyping, setIsTyping] = useState(false)
@@ -150,7 +150,7 @@ export default function CookingConsultant({
         res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: newMessages, pantryItems: items }),
+          body: JSON.stringify({ messages: newMessages }),
         })
       } catch {
         // On iPhone, leaving the app or locking the screen drops this request. The

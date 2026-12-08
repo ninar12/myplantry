@@ -1,8 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { SavedRecipe } from "@/lib/types";
+import { SavedRecipe, PantryItem } from "@/lib/types";
 
-const { mockRemoveSavedRecipe, mockRecipes, mockPush } = vi.hoisted(() => {
+const pantryItem = (name: string): PantryItem => ({
+  id: name, name, category: "other", quantity: 1, opened: false,
+  expiration_date: new Date(Date.now() + 5 * 86400000).toISOString(), location: "pantry",
+});
+
+const { mockRemoveSavedRecipe, mockRecipes, mockPush, pantry } = vi.hoisted(() => {
+  const pantry: { items: PantryItem[] } = { items: [] };
   const mockRemoveSavedRecipe = vi.fn();
   const mockPush = vi.fn();
   const mockRecipes: SavedRecipe[] = [
@@ -23,13 +29,14 @@ const { mockRemoveSavedRecipe, mockRecipes, mockPush } = vi.hoisted(() => {
       created_at: "2026-03-10T00:00:00.000Z",
     },
   ];
-  return { mockRemoveSavedRecipe, mockRecipes, mockPush };
+  return { mockRemoveSavedRecipe, mockRecipes, mockPush, pantry };
 });
 
 vi.mock("@/context/PantryContext", () => ({
   usePantry: () => ({
     savedRecipes: mockRecipes,
     removeSavedRecipe: mockRemoveSavedRecipe,
+    items: pantry.items,
   }),
 }));
 
@@ -41,6 +48,7 @@ import SavedRecipes from "@/components/SavedRecipes";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  pantry.items = [pantryItem("Pasta"), pantryItem("Garlic"), pantryItem("Olive oil")];
 });
 
 describe("SavedRecipes", () => {
@@ -50,14 +58,18 @@ describe("SavedRecipes", () => {
     expect(screen.getByText("Veggie Stir Fry")).toBeDefined();
   });
 
-  it("shows match percentage badge when present", () => {
+  it("shows a match percentage worked out from the current pantry, not the saved one", () => {
     render(<SavedRecipes />);
-    expect(screen.getByText("90% match")).toBeDefined();
+    expect(screen.getByText("100% match")).toBeDefined(); // Garlic Pasta: all 3 in pantry (saved as 90%)
+    expect(screen.getByText("0% match")).toBeDefined(); // Veggie Stir Fry: nothing in pantry
   });
 
-  it("shows match badge only for recipes that have one", () => {
-    render(<SavedRecipes />);
-    expect(screen.queryAllByText(/% match/)).toHaveLength(1);
+  it("updates the match when the pantry changes", () => {
+    const { rerender } = render(<SavedRecipes />);
+    pantry.items = [pantryItem("Pasta"), pantryItem("Broccoli"), pantryItem("Soy sauce")];
+    rerender(<SavedRecipes />);
+    expect(screen.getByText("33% match")).toBeDefined();
+    expect(screen.getByText("100% match")).toBeDefined();
   });
 
   it("hides ingredients and instructions by default", () => {

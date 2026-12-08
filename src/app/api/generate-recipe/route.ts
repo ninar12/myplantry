@@ -1,7 +1,7 @@
 import { ai, GEMINI_MODEL } from "@/lib/gemini";
 import { NextRequest, NextResponse } from "next/server";
 import { parseAiJsonObject } from "@/lib/parseAiResponse";
-import { PantryItem } from "@/lib/types";
+import { getPantryItems } from "@/lib/pantryItems";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getOrCreateUser, supabase } from "@/lib/supabase";
@@ -18,12 +18,26 @@ export async function POST(req: NextRequest) {
   const { allowed, plan, limit } = await checkLimit(userId, "generate_recipe");
   if (!allowed) return limitReachedResponse(plan, limit, "generate_recipe");
 
+  const { prompt: userPrompt }: { prompt?: string } = await req.json();
+
+  // Read the pantry fresh from the database rather than trusting the browser's copy,
+  // which can be out of date (other devices, scans, edits since the app opened).
+  let items;
+  try {
+    items = await getPantryItems(userId);
+  } catch (e) {
+    console.error("generate-recipe pantry load error:", e);
+    return NextResponse.json({ error: "Couldn't load your pantry — please try again in a moment." }, { status: 503 });
+  }
+  if (items.length === 0) {
+    return NextResponse.json({ error: "Add ingredients to your pantry to get started." }, { status: 400 });
+  }
+
   const reservation = await reserveAiUsage(userId, "generate_recipe", 100);
   if (!reservation.allowed) {
     return reservation.reason === "rate_limit" ? aiRateLimitResponse() : aiUsageLimitResponse();
   }
 
-  const { items, prompt: userPrompt }: { items: PantryItem[]; prompt?: string } = await req.json();
 
   const [prefsResult, savedResult] = await Promise.all([
     supabase.from("user_preferences").select("dietary_prefs, cuisine_prefs").eq("user_id", userId).maybeSingle(),

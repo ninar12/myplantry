@@ -63,6 +63,25 @@ export function PantryProvider({ children }: { children: ReactNode }) {
       .finally(() => setIsLoading(false))
   }, [])
 
+  // Items can change outside this tab: another device, a phone scan, the Kitchen AI.
+  // Re-read the pantry whenever the app comes back into view so recipe have/missing
+  // marks and match percentages stay current.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return
+      fetch("/api/pantry")
+        .then((r) => r.json())
+        .then((data) => { if (data.items) setItems(data.items) })
+        .catch(() => { /* keep what we have */ })
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    window.addEventListener("focus", onVisible)
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible)
+      window.removeEventListener("focus", onVisible)
+    }
+  }, [])
+
   const addItem = async (item: Omit<PantryItem, "id">): Promise<PantryItem | undefined> => {
     const res = await fetch("/api/pantry", {
       method: "POST",
@@ -168,10 +187,11 @@ export function PantryProvider({ children }: { children: ReactNode }) {
       const res = await fetch("/api/generate-recipe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items, prompt }),
+        body: JSON.stringify({ prompt }),
       })
       const data = await res.json()
       if (data.error === "limit_reached") { setUpgradeResource(data.resource); throw new Error("limit_reached") }
+      if (!res.ok || !Array.isArray(data.ingredients)) throw new Error(data.error ?? "generate failed")
       const newRecipe: Recipe = {
         id: crypto.randomUUID(),
         title: data.title,

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { supabase, getOrCreateUser } from "@/lib/supabase"
-import { PantryItem } from "@/lib/types"
+import { getPantryItems, formatPantryForPrompt } from "@/lib/pantryItems"
 import { reserveAiUsage, checkAiUsageAnomaly, aiUsageLimitResponse, aiRateLimitResponse } from "@/lib/aiUsage"
 import { keepAlive } from "@/lib/keepAlive"
 
@@ -23,30 +23,33 @@ export async function POST(req: NextRequest) {
 
   const userId = await getOrCreateUser(session.user.email, session.user.name)
 
+  const { messages }: { messages: Message[] } = await req.json()
+
+  // Read the pantry fresh from the database on every message rather than trusting a
+  // list sent by the browser, which is only loaded once when the app opens. That way
+  // items added, scanned, edited or removed since (on any device) are always included.
+  let pantryContext: string
+  try {
+    pantryContext = formatPantryForPrompt(await getPantryItems(userId))
+  } catch (e) {
+    console.error("chat pantry load error:", e)
+    return NextResponse.json(
+      { error: "Couldn't load your pantry — please try again in a moment." },
+      { status: 503 }
+    )
+  }
+
+  // Reserved after the pantry loads, so a failed load doesn't use up a chat.
   const reservation = await reserveAiUsage(userId, "chat", 100)
   if (!reservation.allowed) {
     return reservation.reason === "rate_limit" ? aiRateLimitResponse() : aiUsageLimitResponse()
   }
 
-  const { messages, pantryItems }: { messages: Message[]; pantryItems: PantryItem[] } =
-    await req.json()
-
-  const now = Date.now()
-  const pantryContext =
-    pantryItems.length > 0
-      ? pantryItems
-          .map((i) => {
-            const daysLeft = Math.ceil(
-              (new Date(i.expiration_date).getTime() - now) / (1000 * 60 * 60 * 24)
-            )
-            return `- ${i.name} (${i.category}, ${daysLeft > 0 ? `${daysLeft} days left` : "expired"})`
-          })
-          .join("\n")
-      : "No items in pantry."
-
   const systemInstruction = `You are a friendly and knowledgeable cooking consultant. The user's current pantry:
 
 ${pantryContext}
+
+This list is up to date as of this message. If earlier messages in the conversation mention items that are no longer listed, the user has used or removed them since; go by this list.
 
 Give practical, specific cooking advice. Reference actual items from their pantry when relevant. Keep responses concise and conversational.`
 
