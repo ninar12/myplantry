@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useSession, signOut } from "next-auth/react"
 import Link from "next/link"
 import Image from "next/image"
@@ -36,17 +36,26 @@ const NAV_ITEMS: { id: Section; label: string; icon: React.ElementType }[] = [
 
 export default function DashboardShell({
   userName,
+  joinedPantryOf = null,
 }: {
   userName?: string | null
+  // Set right after someone joins a shared pantry from an invite link.
+  joinedPantryOf?: string | null
 }) {
   const [active, setActive] = useState<Section>("pantry")
   const [showAdd, setShowAdd] = useState(false)
   const [addMode, setAddMode] = useState<"single" | "bulk">("single")
   // Which bulk option to open straight into (e.g. the receipt shortcut), or null for the picker
   const [bulkStart, setBulkStart] = useState<"receipt" | null>(null)
-  const [showBetaBanner, setShowBetaBanner] = useState(true)
+  const [showBetaBanner, setShowBetaBanner] = useState(!joinedPantryOf)
+  const [showJoinedWelcome, setShowJoinedWelcome] = useState(!!joinedPantryOf)
   const [showBugReport, setShowBugReport] = useState(false)
   const { data: session } = useSession()
+
+  // Drop ?joined= so a refresh doesn't show the welcome again.
+  useEffect(() => {
+    if (joinedPantryOf) window.history.replaceState(null, "", "/dashboard")
+  }, [joinedPantryOf])
   const { items, groceryItems, savedRecipes } = usePantry()
 
   const counts: Partial<Record<Section, number>> = {
@@ -177,6 +186,34 @@ export default function DashboardShell({
         {/* Page content */}
         <main className="flex-1 px-4 py-6 pb-28 lg:pb-10 lg:px-8">
           {/* Beta banner */}
+          {/* First visit after joining a shared pantry: say where they are and how to add */}
+          {showJoinedWelcome && active === "pantry" && (
+            <div className="flex items-start gap-3 rounded-2xl px-4 py-4 mb-5 bg-white border border-[#003527]/10 shadow-sm">
+              <div className="flex-1">
+                <p className="font-semibold text-[#003527]">
+                  You&apos;re in {joinedPantryOf}&apos;s pantry 🎉
+                </p>
+                <p className="text-sm text-[#003527]/60 mt-0.5">
+                  {items.length > 0
+                    ? `${items.length} item${items.length === 1 ? "" : "s"} already here. `
+                    : ""}
+                  Add what you buy and you&apos;ll both see it.
+                </p>
+                <button
+                  onClick={() => { setShowJoinedWelcome(false); setAddMode("single"); setShowAdd(true) }}
+                  className="mt-3 flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[#003527] text-white hover:bg-[#2b6954] active:scale-[0.98] transition-all">
+                  <Plus className="w-4 h-4" />
+                  Add something
+                </button>
+              </div>
+              <button
+                onClick={() => setShowJoinedWelcome(false)}
+                className="p-1 rounded-lg hover:bg-black/5 transition-colors flex-shrink-0 text-[#003527]/50"
+                aria-label="Dismiss welcome">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {showBetaBanner && (
             <div
               className="flex items-center gap-3 rounded-2xl px-4 py-3 mb-5 text-sm"

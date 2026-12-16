@@ -4,6 +4,7 @@ import { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { callbackUrlFromLocation } from "@/lib/callbackUrl";
 import { Leaf, Eye, EyeOff, ArrowLeft } from "lucide-react";
 
 export default function SignUpPage() {
@@ -45,13 +46,13 @@ export default function SignUpPage() {
     setLoading(false);
     if (result?.error) {
       setError("Account created. Please log in.");
-      router.push("/auth/login");
+      router.push(`/auth/login${window.location.search}`);
     } else {
-      router.push("/dashboard");
+      router.push(callbackUrlFromLocation(window.location.search));
     }
   };
 
-  const handleGoogle = () => signIn("google", { callbackUrl: "/dashboard" });
+  const handleGoogle = () => signIn("google", { callbackUrl: callbackUrlFromLocation(window.location.search) });
 
   return (
     <div

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { callbackUrlFromLocation } from "@/lib/callbackUrl";
 import { Leaf, Eye, EyeOff } from "lucide-react";
 
 export default function LoginPage() {
@@ -28,11 +29,11 @@ export default function LoginPage() {
     if (result?.error) {
       setError("Incorrect email or password. Please try again.");
     } else {
-      router.push("/dashboard");
+      router.push(callbackUrlFromLocation(window.location.search));
     }
   };
 
-  const handleGoogle = () => signIn("google", { callbackUrl: "/dashboard" });
+  const handleGoogle = () => signIn("google", { callbackUrl: callbackUrlFromLocation(window.location.search) });
 
   return (
     <div

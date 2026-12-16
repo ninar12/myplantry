@@ -14,6 +14,7 @@ import {
   Bug,
 } from "lucide-react"
 import BugReportModal from "@/components/BugReportModal"
+import SharePantryCard from "@/components/SharePantryCard"
 
 interface Preferences {
   display_name: string | null
@@ -265,6 +266,8 @@ export default function ProfilePage() {
       </div>
 
       {showBugReport && <BugReportModal onClose={() => setShowBugReport(false)} />}
+
+      <SharePantryCard />
 
       {/* Preferences */}
       <div className="bg-white rounded-2xl shadow-sm border border-[#003527]/10 p-6">
