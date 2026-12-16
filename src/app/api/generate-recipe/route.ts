@@ -2,6 +2,7 @@ import { ai, GEMINI_MODEL } from "@/lib/gemini";
 import { NextRequest, NextResponse } from "next/server";
 import { parseAiJsonObject } from "@/lib/parseAiResponse";
 import { getPantryItems } from "@/lib/pantryItems";
+import { getPantryOwnerId } from "@/lib/pantryOwner";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getOrCreateUser, supabase } from "@/lib/supabase";
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
   // which can be out of date (other devices, scans, edits since the app opened).
   let items;
   try {
-    items = await getPantryItems(userId);
+    items = await getPantryItems(await getPantryOwnerId(userId));
   } catch (e) {
     console.error("generate-recipe pantry load error:", e);
     return NextResponse.json({ error: "Couldn't load your pantry — please try again in a moment." }, { status: 503 });

@@ -8,6 +8,7 @@ import { ai, GEMINI_MODEL, GEMINI_FALLBACK_MODEL } from "@/lib/gemini";
 import { reserveAiUsage, checkAiUsageAnomaly, aiUsageLimitResponse, aiRateLimitResponse } from "@/lib/aiUsage";
 import { keepAlive } from "@/lib/keepAlive";
 import { splitScannedItems } from "@/lib/scanDedupe";
+import { getPantryOwnerId, shortName } from "@/lib/pantryOwner";
 
 // A receipt or fridge photo can take Gemini 10–30s (more with the fallback retry).
 // 60s is the most every Vercel plan allows, so the scan isn't cut off mid-way.
@@ -100,7 +101,7 @@ export async function POST(req: NextRequest) {
   // when the user comes back. The response is the same shape the client always got,
   // plus `saved` (whether the server added them), which items it added, and which it
   // skipped as already in the pantry.
-  const work = runScan(userId, contents);
+  const work = runScan(userId, shortName(session.user.name, session.user.email), contents);
   const result = await keepAlive(work);
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: 503 });
@@ -110,6 +111,7 @@ export async function POST(req: NextRequest) {
 
 async function runScan(
   userId: string,
+  adderName: string,
   contents: { parts: ({ inlineData: { mimeType: string; data: string } } | { text: string })[] }[],
 ): Promise<
   | { error: string }
@@ -160,10 +162,19 @@ async function runScan(
 
   if (items.length === 0) return { items, saved: true, added: [], duplicates: [] };
 
+  // Scanned items go into the shared pantry when the user has joined one.
+  let ownerId: string;
+  try {
+    ownerId = await getPantryOwnerId(userId);
+  } catch (e) {
+    console.error("scan-image pantry owner lookup error:", e);
+    return { items, saved: false, added: [], duplicates: [] };
+  }
+
   const { data: existing, error: existingError } = await supabase
     .from("pantry_items")
     .select("name")
-    .eq("user_id", userId);
+    .eq("user_id", ownerId);
   if (existingError) {
     // Can't check for duplicates, so don't add anything; the client falls back to
     // adding the items itself the way it used to.
@@ -180,7 +191,7 @@ async function runScan(
   if (fresh.length > 0) {
     const { data, error } = await supabase
       .from("pantry_items")
-      .insert(fresh.map((i) => ({ user_id: userId, ...i, opened: false })))
+      .insert(fresh.map((i) => ({ user_id: ownerId, added_by: userId, ...i, opened: false })))
       .select();
     if (error) {
       console.error("scan-image pantry insert error:", error);
@@ -195,6 +206,7 @@ async function runScan(
       opened: row.opened,
       expiration_date: new Date(row.expiration_date).toISOString(),
       location: row.location,
+      added_by_name: adderName,
     }));
   }
 

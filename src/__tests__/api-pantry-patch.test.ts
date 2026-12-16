@@ -4,6 +4,10 @@ import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
+vi.mock("@/lib/pantryOwner", async (orig) => ({
+  ...(await orig<typeof import("@/lib/pantryOwner")>()),
+  getPantryOwnerId: vi.fn(async (id: string) => id),
+}));
 
 const { mockFrom, mockUpdate, mockEq, chain } = vi.hoisted(() => {
   const mockEq = vi.fn();
@@ -23,6 +27,7 @@ vi.mock("@/lib/supabase", () => ({
 
 import { getServerSession } from "next-auth";
 import { PATCH } from "@/app/api/pantry/route";
+import { getPantryOwnerId } from "@/lib/pantryOwner";
 
 const authed = { user: { email: "test@example.com", name: "Test" } };
 
@@ -74,6 +79,16 @@ describe("PATCH /api/pantry", () => {
 
     await PATCH(req("http://localhost/api/pantry?id=item-1", { opened: true }));
     expect(mockEq).toHaveBeenCalledWith("user_id", "user-123");
+  });
+
+  it("edits the shared pantry's items when the user has joined someone else's pantry", async () => {
+    vi.mocked(getServerSession).mockResolvedValueOnce(authed);
+    vi.mocked(getPantryOwnerId).mockResolvedValueOnce("owner-456");
+    mockEq.mockReturnValueOnce(chain).mockResolvedValueOnce({ error: null });
+
+    await PATCH(req("http://localhost/api/pantry?id=item-1", { opened: true }));
+    expect(getPantryOwnerId).toHaveBeenCalledWith("user-123");
+    expect(mockEq).toHaveBeenCalledWith("user_id", "owner-456");
   });
 
   it("returns 500 on database error", async () => {

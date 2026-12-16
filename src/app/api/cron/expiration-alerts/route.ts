@@ -106,6 +106,23 @@ export async function GET(req: NextRequest) {
     byUser.set(row.user_id, entry);
   }
 
+  // People who joined someone's shared pantry get that pantry's digest too.
+  const ownerIds = [...byUser.keys()];
+  if (ownerIds.length > 0) {
+    const { data: members, error: membersError } = await supabase
+      .from("users")
+      .select("id, email, name, pantry_owner_id")
+      .in("pantry_owner_id", ownerIds);
+    if (membersError) {
+      console.error("expiration-alerts shared pantry lookup error:", membersError);
+    }
+    for (const m of (members ?? []) as { id: string; email: string; name: string | null; pantry_owner_id: string }[]) {
+      const owner = byUser.get(m.pantry_owner_id);
+      if (!owner || !m.email) continue;
+      byUser.set(m.id, { email: m.email, name: m.name, items: owner.items });
+    }
+  }
+
   let successCount = 0;
   let failureCount = 0;
 

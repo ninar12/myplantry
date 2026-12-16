@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase, getOrCreateUser } from "@/lib/supabase";
 import { checkLimit, limitReachedResponse } from "@/lib/subscription";
 import { getPantryItems } from "@/lib/pantryItems";
+import { getPantryOwnerId, shortName } from "@/lib/pantryOwner";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export async function GET() {
 
   let items;
   try {
-    items = await getPantryItems(userId);
+    items = await getPantryItems(await getPantryOwnerId(userId));
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
@@ -28,8 +29,10 @@ export async function POST(req: NextRequest) {
   if (!session?.user?.email) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const userId = await getOrCreateUser(session.user.email, session.user.name);
+  const ownerId = await getPantryOwnerId(userId);
 
-  const { allowed, plan, limit } = await checkLimit(userId, "pantry_items");
+  // A shared pantry's item limit follows the owner's plan.
+  const { allowed, plan, limit } = await checkLimit(ownerId, "pantry_items");
   if (!allowed) return limitReachedResponse(plan, limit, "pantry_items");
 
   const body = await req.json();
@@ -37,7 +40,8 @@ export async function POST(req: NextRequest) {
   const { data, error } = await supabase
     .from("pantry_items")
     .insert({
-      user_id: userId,
+      user_id: ownerId,
+      added_by: userId,
       name: body.name,
       category: body.category,
       quantity: body.quantity ?? 1,
@@ -61,6 +65,7 @@ export async function POST(req: NextRequest) {
       opened: data.opened,
       expiration_date: new Date(data.expiration_date).toISOString(),
       location: data.location,
+      added_by_name: shortName(session.user.name, session.user.email),
     },
   });
 }
@@ -89,7 +94,7 @@ export async function PATCH(req: NextRequest) {
     .from("pantry_items")
     .update(updates)
     .eq("id", id)
-    .eq("user_id", userId);
+    .eq("user_id", await getPantryOwnerId(userId));
 
   if (error) {
     console.error("PATCH pantry error:", error.message, "updates:", JSON.stringify(updates));
@@ -113,7 +118,7 @@ export async function DELETE(req: NextRequest) {
     .from("pantry_items")
     .delete()
     .eq("id", id)
-    .eq("user_id", userId);
+    .eq("user_id", await getPantryOwnerId(userId));
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

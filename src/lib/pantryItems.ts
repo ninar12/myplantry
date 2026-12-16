@@ -1,15 +1,16 @@
 import { supabase } from "@/lib/supabase"
 import { PantryItem } from "@/lib/types"
+import { shortName } from "@/lib/pantryOwner"
 
-// Reads the user's pantry straight from the database, soonest-expiring first.
+// Reads a pantry (pass the owner's id from getPantryOwnerId) straight from the database, soonest-expiring first.
 // Used by GET /api/pantry and by the Kitchen AI chat, so the AI always sees the
 // same list the Pantry page does, including items added on another device or by
 // a scan since the page loaded.
-export async function getPantryItems(userId: string): Promise<PantryItem[]> {
+export async function getPantryItems(ownerId: string): Promise<PantryItem[]> {
   const { data, error } = await supabase
     .from("pantry_items")
-    .select("*")
-    .eq("user_id", userId)
+    .select("*, adder:users!pantry_items_added_by_fkey(name, email)")
+    .eq("user_id", ownerId)
     .order("expiration_date", { ascending: true })
 
   if (error) throw new Error(error.message)
@@ -23,6 +24,7 @@ export async function getPantryItems(userId: string): Promise<PantryItem[]> {
     opened: row.opened,
     expiration_date: new Date(row.expiration_date).toISOString(),
     location: row.location,
+    added_by_name: row.adder ? shortName(row.adder.name, row.adder.email) : undefined,
   }))
 }
 
