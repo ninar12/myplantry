@@ -1,3 +1,4 @@
+import { CATEGORY_PROMPT_LIST, normalizeCategory } from "@/lib/categories";
 import { NextRequest, NextResponse } from "next/server";
 import { parseAiJsonArray } from "@/lib/parseAiResponse";
 import { getServerSession } from "next-auth";
@@ -46,7 +47,7 @@ const SHARED_OUTPUT_INSTRUCTIONS = `
 Return ONLY a raw JSON array — no markdown fences, no explanation, no extra text.
 Each object must have exactly these fields:
   "name": string            — specific, human-readable item name
-  "category": string        — one of: produce, dairy, meat, seafood, grains, condiments, beverages, snacks, frozen, other
+  "category": string        — exactly one of: ${CATEGORY_PROMPT_LIST}
   "quantity": number        — whole number, minimum 1
   "shelf_life_days": number — typical days this item stays fresh from today
                               (examples: fresh berries 3, leafy greens 5, milk 10, yogurt 14,
@@ -150,7 +151,7 @@ async function runScan(
       typeof entry.quantity === "number" && entry.quantity >= 1 ? Math.round(entry.quantity) : 1;
     return [{
       name,
-      category: typeof entry.category === "string" ? entry.category : "other",
+      category: normalizeCategory(typeof entry.category === "string" ? entry.category : null),
       quantity,
       expiration_date: new Date(now + shelfLifeDays * 24 * 60 * 60 * 1000).toISOString(),
       location:

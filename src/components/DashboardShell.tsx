@@ -93,17 +93,6 @@ export default function DashboardShell({
     recipes: savedRecipes.length,
   }
 
-  const now = Date.now() 
-  const expiringItems = items.filter((item) => {
-    const days = Math.ceil(
-      (new Date(item.expiration_date).getTime() - now) /
-        (1000 * 60 * 60 * 24),
-    )
-    return days >= 0 && days <= 3
-  })
-  const expiredItems = items.filter(
-    (item) => new Date(item.expiration_date).getTime() < now,
-  )
 
   const displayName = userName ?? session?.user?.name ?? null
   const displayEmail = session?.user?.email ?? null
@@ -312,32 +301,6 @@ export default function DashboardShell({
                 {active === "chat" && "What do we need to cook?"}
                 {active === "profile" && "Manage your account and preferences."}
               </p>
-              {active === "pantry" && items.length > 0 && (
-                <div className="flex items-center gap-2 mt-2.5 flex-wrap">
-                  {expiringItems.length > 0 && simple ? (
-                    <span className="flex items-center gap-1.5 text-xs font-medium text-red-600 bg-red-50 border border-red-100 px-2.5 py-1 rounded-full">
-                      <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse" />
-                      {expiringItems.length} expiring soon
-                    </span>
-                  ) : expiringItems.length > 0 ? (
-                    <button
-                      onClick={() => setActive("recipes")}
-                      className="flex items-center gap-1.5 text-xs font-medium text-red-600 bg-red-50 border border-red-100 px-2.5 py-1 rounded-full hover:bg-red-100 transition-colors">
-                      <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse" />
-                      {expiringItems.length} expiring soon — cook something?
-                    </button>
-                  ) : (
-                    <span className="text-xs text-[#2b6954]/70 bg-[#2b6954]/8 border border-[#2b6954]/15 px-2.5 py-1 rounded-full font-medium">
-                      ✓ Everything looks fresh
-                    </span>
-                  )}
-                  {expiredItems.length > 0 && (
-                    <span className="text-xs text-gray-400 bg-gray-100 px-2.5 py-1 rounded-full font-medium">
-                      {expiredItems.length} expired
-                    </span>
-                  )}
-                </div>
-              )}
             </div>
             {active === "pantry" && !showAdd && !simple && (
               <button
@@ -420,7 +383,7 @@ export default function DashboardShell({
                   </div>
                 </div>
               )}
-              <PantryList />
+              <PantryList onCook={simple ? undefined : () => setActive("recipes")} />
               {sharedPantryOf && (
                 <button
                   onClick={() => toggleMore(!showMore)}
