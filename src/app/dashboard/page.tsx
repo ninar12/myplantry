@@ -24,7 +24,7 @@ async function sharedPantryOwnerName(userId: string): Promise<string | null> {
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ joined?: string }>
+  searchParams: Promise<{ joined?: string; preview?: string }>
 }) {
   const session = await getServerSession(authOptions);
 
@@ -32,15 +32,20 @@ export default async function DashboardPage({
     redirect("/");
   }
 
-  const { joined } = await searchParams;
+  const { joined, preview } = await searchParams;
   const userId = await getOrCreateUser(session.user.email, session.user.name);
   const ownerName = await sharedPantryOwnerName(userId).catch(() => null);
+  // ?preview=roommate lets a pantry owner see the simple view their roommate gets.
+  // It's the same shared list, so only the layout changes.
+  const previewing = preview === "roommate" && !ownerName;
+  const ownName = session.user.name?.trim().split(/\s+/)[0] || session.user.email.split("@")[0];
 
   return (
     <DashboardShell
       userName={session.user?.name}
       joinedPantryOf={joined ?? null}
-      sharedPantryOf={ownerName}
+      sharedPantryOf={previewing ? ownName : ownerName}
+      previewingRoommate={previewing}
     />
   );
 }

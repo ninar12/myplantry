@@ -38,12 +38,15 @@ export default function DashboardShell({
   userName,
   joinedPantryOf = null,
   sharedPantryOf = null,
+  previewingRoommate = false,
 }: {
   userName?: string | null
   // Set right after someone joins a shared pantry from an invite link.
   joinedPantryOf?: string | null
   // Owner's name when this user is in someone else's pantry; they get the simple view.
   sharedPantryOf?: string | null
+  // Owner looking at the roommate's simple view from Profile.
+  previewingRoommate?: boolean
 }) {
   const [active, setActive] = useState<Section>("pantry")
   const [showAdd, setShowAdd] = useState(false)
@@ -59,11 +62,12 @@ export default function DashboardShell({
   // big Add button. "More" reveals recipes, chat and grocery, and the choice is kept.
   const [showMore, setShowMore] = useState(false)
   useEffect(() => {
-    setShowMore(localStorage.getItem("plantry-show-more") === "1")
-  }, [])
+    if (!previewingRoommate) setShowMore(localStorage.getItem("plantry-show-more") === "1")
+  }, [previewingRoommate])
   const toggleMore = (on: boolean) => {
     setShowMore(on)
-    localStorage.setItem("plantry-show-more", on ? "1" : "0")
+    // A preview shouldn't change the owner's own saved choice.
+    if (!previewingRoommate) localStorage.setItem("plantry-show-more", on ? "1" : "0")
     if (!on) setActive("pantry")
   }
   const simple = !!sharedPantryOf && !showMore
@@ -203,6 +207,20 @@ export default function DashboardShell({
         {/* Page content */}
         <main className={`flex-1 px-4 py-6 lg:pb-10 lg:px-8 ${simple ? "pb-10" : "pb-28"}`}>
           {/* Beta banner */}
+          {previewingRoommate && (
+            <div className="flex items-center gap-3 rounded-2xl px-4 py-3 mb-5 text-sm bg-amber-50 border border-amber-200 text-amber-800">
+              <span className="flex-1">
+                <span className="font-semibold">Preview:</span> this is what your roommate sees.
+                It&apos;s your real shared pantry, so anything you add here is really added.
+              </span>
+              <Link
+                href="/dashboard"
+                className="px-3 py-2 rounded-xl font-semibold bg-white border border-amber-200 hover:bg-amber-100 transition-colors flex-shrink-0">
+                Exit preview
+              </Link>
+            </div>
+          )}
+
           {/* First visit after joining a shared pantry: say where they are and how to add */}
           {showJoinedWelcome && active === "pantry" && (
             <div className="flex items-start gap-3 rounded-2xl px-4 py-4 mb-5 bg-white border border-[#003527]/10 shadow-sm">

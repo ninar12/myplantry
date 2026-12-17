@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Users, Link2, Check, Loader2, Share2 } from "lucide-react"
+import { Users, Link2, Check, Loader2, Share2, Eye } from "lucide-react"
 
 interface ShareState {
   role: "solo" | "owner" | "member"
@@ -135,6 +135,13 @@ export default function SharePantryCard() {
               Invite roommate
             </button>
           )}
+
+          <a
+            href="/dashboard?preview=roommate"
+            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-medium text-[#003527]/70 border border-[#003527]/15 hover:bg-[#003527]/5 transition-colors">
+            <Eye className="w-4 h-4" />
+            Preview roommate view
+          </a>
 
           {state.members.length > 0 && (
             <div className="flex flex-col gap-1.5 mt-1">
