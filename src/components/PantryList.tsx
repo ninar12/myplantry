@@ -229,6 +229,7 @@ export default function PantryList() {
     name: "", category: "", quantity: 1, amount: "", expiration_date: "", location: "fridge",
   });
   const [isRecalculating, setIsRecalculating] = useState(false);
+  const [confirmClearExpired, setConfirmClearExpired] = useState(false);
 
   const applyUse = async (item: PantryItem, percent: number) => {
     setUsingId(null);
@@ -725,6 +726,35 @@ export default function PantryList() {
               <h3 className="text-xs font-bold uppercase tracking-widest" style={{ color: "#bfc9c3" }}>Expired</h3>
               <div className="flex-1 h-px" style={{ background: "#e4e2de" }} />
               <span className="text-[10px] font-semibold" style={{ color: "#bfc9c3" }}>{expiredItems.length}</span>
+              {confirmClearExpired ? (
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold" style={{ color: "#707974" }}>
+                    Remove {expiredItems.length}?
+                  </span>
+                  <button
+                    onClick={() => { expiredItems.forEach(item => removeItem(item.id)); setConfirmClearExpired(false); }}
+                    className="text-[11px] font-bold px-2.5 py-1 rounded-full"
+                    style={{ background: "#dc2626", color: "#ffffff" }}
+                  >
+                    Clear
+                  </button>
+                  <button
+                    onClick={() => setConfirmClearExpired(false)}
+                    className="text-[11px] font-semibold px-2.5 py-1 rounded-full"
+                    style={{ background: "#f5f3ef", color: "#707974" }}
+                  >
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                <button
+                  onClick={() => setConfirmClearExpired(true)}
+                  className="text-[11px] font-semibold px-2.5 py-1 rounded-full"
+                  style={{ background: "#f5f3ef", color: "#707974" }}
+                >
+                  Clear
+                </button>
+              )}
             </div>
             <div className="flex flex-col gap-2">
               {expiredItems.map(item => renderItemCard(item))}
