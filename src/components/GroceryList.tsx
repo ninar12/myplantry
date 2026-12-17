@@ -523,7 +523,7 @@ function AutoAddToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) 
       role="switch"
       aria-checked={on}
       onClick={onToggle}
-      className="mt-3 w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-[#f5f3ef] focus:outline-none focus:ring-2 focus:ring-[#2b6954]/30"
+      className="mt-3 -mx-3 w-[calc(100%+1.5rem)] flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-[#f5f3ef] focus:outline-none focus:ring-2 focus:ring-[#2b6954]/30"
     >
       <span
         className={`relative w-9 h-5 rounded-full flex-shrink-0 transition-colors ${on ? "bg-[#2b6954]" : "bg-[#bfc9c3]"}`}
