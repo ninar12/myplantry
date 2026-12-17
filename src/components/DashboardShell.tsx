@@ -12,6 +12,7 @@ import {
   LogOut,
   Plus,
   X,
+  ArrowLeft,
 } from "lucide-react"
 import PantryList from "@/components/PantryList"
 import GroceryList from "@/components/GroceryList"
@@ -49,6 +50,12 @@ export default function DashboardShell({
   previewingRoommate?: boolean
 }) {
   const [active, setActive] = useState<Section>("pantry")
+  // Where to go back to when leaving Profile.
+  const [beforeProfile, setBeforeProfile] = useState<Section>("pantry")
+  const openProfile = () => {
+    if (active !== "profile") setBeforeProfile(active)
+    setActive("profile")
+  }
   const [showAdd, setShowAdd] = useState(false)
   const [addMode, setAddMode] = useState<"single" | "bulk">("single")
   // Which bulk option to open straight into (e.g. the receipt shortcut), or null for the picker
@@ -153,7 +160,7 @@ export default function DashboardShell({
         {/* User + sign out */}
         <div className="px-3 py-4 border-t border-[#003527]/10">
           <button
-            onClick={() => setActive("profile")}
+            onClick={openProfile}
             className="flex items-center gap-3 px-3 py-2 mb-1 w-full rounded-xl hover:bg-[#003527]/5 transition-colors text-left">
             <div className="w-8 h-8 rounded-full bg-[#2b6954]/15 flex items-center justify-center text-[#003527] font-bold text-sm flex-shrink-0">
               {avatarInitial}
@@ -193,7 +200,7 @@ export default function DashboardShell({
             </span>
           </Link>
           <button
-            onClick={() => setActive("profile")}
+            onClick={openProfile}
             className={`w-8 h-8 rounded-full flex items-center justify-center text-[#003527] font-bold text-sm transition-colors ${
               active === "profile"
                 ? "bg-[#003527] text-white"
@@ -275,6 +282,14 @@ export default function DashboardShell({
           {/* Section header */}
           <div className="flex items-center justify-between mb-6">
             <div>
+              {active === "profile" && (
+                <button
+                  onClick={() => setActive(beforeProfile)}
+                  className="-ml-2 mb-2 flex items-center gap-1.5 px-2 py-2.5 rounded-xl text-sm font-medium text-[#003527]/60 hover:text-[#003527] hover:bg-[#003527]/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary/30 transition-colors">
+                  <ArrowLeft className="w-4 h-4" />
+                  Back to {NAV_ITEMS.find((n) => n.id === beforeProfile)?.label ?? "Pantry"}
+                </button>
+              )}
               <h1 className="text-2xl font-bold text-[#003527] tracking-tight">
                 {active === "pantry" &&
                   (sharedPantryOf
