@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { usePantry } from "@/context/PantryContext";
 import { fetchShelfLife } from "@/lib/shelfLife";
 import Image from "next/image";
 import {
   Plus, Tag, Trash2, Loader2, CheckCircle2,
-  AlertCircle, Apple, Beef, Milk, Package, Wheat, Archive, Layers,
+  AlertCircle, Apple, Beef, Milk, Package, PackagePlus, Wheat, Archive, Layers,
 } from "lucide-react";
+
+const AUTO_ADD_KEY = "plantry-grocery-auto-add";
 
 const CATEGORIES = ["Produce", "Dairy", "Meat", "Grains", "Canned Goods", "Pantry", "Other"];
 
@@ -70,7 +72,20 @@ const CATEGORY_COLOR: Record<string, { bg: string; icon: string }> = {
 };
 
 export default function GroceryList() {
-  const { groceryItems, addGroceryItem, removeGroceryItem, markGroceryBought, checkPantryDuplicate } = usePantry();
+  const { groceryItems, addGroceryItem, removeGroceryItem, markGroceryBought, setGroceryBought, checkPantryDuplicate } = usePantry();
+  // Auto-add: checking an item off moves it straight into the pantry, so there's
+  // nothing left to enter after unloading the bags. Off: checked items wait in
+  // "In Cart" and go to the pantry only when you tap Add. Kept per device.
+  const [autoAdd, setAutoAdd] = useState(true);
+  useEffect(() => {
+    setAutoAdd(localStorage.getItem(AUTO_ADD_KEY) !== "0");
+  }, []);
+  const toggleAutoAdd = () => {
+    setAutoAdd(prev => {
+      localStorage.setItem(AUTO_ADD_KEY, prev ? "0" : "1");
+      return !prev;
+    });
+  };
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Other");
   const [categoryManuallySet, setCategoryManuallySet] = useState(false);
@@ -78,7 +93,7 @@ export default function GroceryList() {
   // from inside a setTimeout closure where the state value would otherwise be stale.
   const categoryManuallySetRef = useRef(false);
   const [isAdding, setIsAdding] = useState(false);
-  const [movingId, setMovingId] = useState<string | null>(null);
+  const [movingIds, setMovingIds] = useState<Set<string>>(new Set());
   const [pendingItem, setPendingItem] = useState<{ name: string; category: string } | null>(null);
   const [duplicateInfo, setDuplicateInfo] = useState<{ name: string; daysLeft: number } | null>(null);
 
@@ -142,10 +157,24 @@ export default function GroceryList() {
     setIsAdding(false);
   };
 
-  const handleMarkBought = async (id: string) => {
-    setMovingId(id);
-    await markGroceryBought(id);
-    setMovingId(null);
+  const moveToPantry = async (id: string) => {
+    setMovingIds(prev => new Set(prev).add(id));
+    try {
+      await markGroceryBought(id);
+    } finally {
+      setMovingIds(prev => { const next = new Set(prev); next.delete(id); return next; });
+    }
+  };
+
+  const handleCheck = (id: string) => {
+    if (autoAdd) moveToPantry(id);
+    else setGroceryBought(id, true);
+  };
+
+  const addAllToPantry = async () => {
+    for (const item of groceryItems.filter(i => i.bought)) {
+      await moveToPantry(item.id);
+    }
   };
 
   const clearCompleted = () => {
@@ -193,6 +222,7 @@ export default function GroceryList() {
             <p className="text-xs mt-0.5" style={{ color: "#707974" }}>
               Add items you need to pick up, then check them off as you shop.
             </p>
+            <AutoAddToggle on={autoAdd} onToggle={toggleAutoAdd} />
           </div>
           <div className="p-5 flex flex-col gap-3">
             <form onSubmit={handleSubmit} className="flex gap-2">
@@ -282,8 +312,8 @@ export default function GroceryList() {
               catItems={catItems}
               Icon={Icon}
               colors={colors}
-              movingId={movingId}
-              onCheck={handleMarkBought}
+              movingIds={movingIds}
+              onCheck={handleCheck}
               onRemove={removeGroceryItem}
             />
           );
@@ -301,8 +331,8 @@ export default function GroceryList() {
                 catItems={catItems}
                 Icon={Icon}
                 colors={colors}
-                movingId={movingId}
-                onCheck={handleMarkBought}
+                movingIds={movingIds}
+                onCheck={handleCheck}
                 onRemove={removeGroceryItem}
               />
             );
@@ -312,7 +342,7 @@ export default function GroceryList() {
         {/* Bought / completed on mobile */}
         {boughtItems.length > 0 && (
           <div className="lg:hidden">
-            <BoughtSection boughtItems={boughtItems} onRemove={removeGroceryItem} />
+            <BoughtSection boughtItems={boughtItems} movingIds={movingIds} onRemove={removeGroceryItem} onUncheck={id => setGroceryBought(id, false)} onAddToPantry={moveToPantry} onAddAll={addAllToPantry} />
           </div>
         )}
       </div>
@@ -373,8 +403,8 @@ export default function GroceryList() {
                 catItems={catItems}
                 Icon={Icon}
                 colors={colors}
-                movingId={movingId}
-                onCheck={handleMarkBought}
+                movingIds={movingIds}
+                onCheck={handleCheck}
                 onRemove={removeGroceryItem}
               />
             );
@@ -384,7 +414,7 @@ export default function GroceryList() {
         {/* Completed items */}
         {boughtItems.length > 0 && (
           <div className="hidden lg:block">
-            <BoughtSection boughtItems={boughtItems} onRemove={removeGroceryItem} />
+            <BoughtSection boughtItems={boughtItems} movingIds={movingIds} onRemove={removeGroceryItem} onUncheck={id => setGroceryBought(id, false)} onAddToPantry={moveToPantry} onAddAll={addAllToPantry} />
           </div>
         )}
 
@@ -411,13 +441,13 @@ export default function GroceryList() {
 // ── Sub-components ──
 
 function CategorySection({
-  cat, catItems, Icon, colors, movingId, onCheck, onRemove,
+  cat, catItems, Icon, colors, movingIds, onCheck, onRemove,
 }: {
   cat: string;
   catItems: ReturnType<typeof usePantry>["groceryItems"];
   Icon: React.ElementType;
   colors: { bg: string; icon: string };
-  movingId: string | null;
+  movingIds: Set<string>;
   onCheck: (id: string) => void;
   onRemove: (id: string) => void;
 }) {
@@ -447,7 +477,7 @@ function CategorySection({
             className="group flex items-center gap-3 px-5 py-3.5 transition-colors"
             style={{ borderBottom: idx < catItems.length - 1 ? "1px solid #f5f3ef" : "none" }}
           >
-            {movingId === item.id ? (
+            {movingIds.has(item.id) ? (
               <div className="flex items-center gap-2 flex-1">
                 <Loader2 className="w-4 h-4 animate-spin" style={{ color: "#2b6954" }} />
                 <span className="text-sm italic" style={{ color: "#707974" }}>Moving to pantry...</span>
@@ -469,7 +499,7 @@ function CategorySection({
                 </span>
                 <button
                   onClick={() => onRemove(item.id)}
-                  className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
+                  className="p-1.5 rounded-lg lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 transition-all"
                   style={{ color: "#bfc9c3" }}
                   onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.color = "#ef4444"; (e.currentTarget as HTMLButtonElement).style.background = "#fef2f2"; }}
                   onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.color = "#bfc9c3"; (e.currentTarget as HTMLButtonElement).style.background = "transparent"; }}
@@ -486,12 +516,46 @@ function CategorySection({
   );
 }
 
+function AutoAddToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={onToggle}
+      className="mt-3 w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-[#f5f3ef] focus:outline-none focus:ring-2 focus:ring-[#2b6954]/30"
+    >
+      <span
+        className={`relative w-9 h-5 rounded-full flex-shrink-0 transition-colors ${on ? "bg-[#2b6954]" : "bg-[#bfc9c3]"}`}
+        aria-hidden="true"
+      >
+        <span
+          className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${on ? "translate-x-4" : ""}`}
+        />
+      </span>
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm font-medium text-[#003527]">Auto-add to pantry</span>
+        <span className="block text-xs text-[#707974]">
+          {on
+            ? "Checked items go straight into your pantry."
+            : "Checked items wait in your cart. Add them to the pantry when you're ready."}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 function BoughtSection({
-  boughtItems, onRemove,
+  boughtItems, movingIds, onRemove, onUncheck, onAddToPantry, onAddAll,
 }: {
   boughtItems: ReturnType<typeof usePantry>["groceryItems"];
+  movingIds: Set<string>;
   onRemove: (id: string) => void;
+  onUncheck: (id: string) => void;
+  onAddToPantry: (id: string) => void;
+  onAddAll: () => void;
 }) {
+  const anyMoving = boughtItems.some(i => movingIds.has(i.id));
   return (
     <div className="rounded-2xl overflow-hidden" style={{ background: "#f5f3ef", border: "1px solid #e4e2de" }}>
       <div className="flex items-center gap-3 px-5 py-4" style={{ borderBottom: "1px solid #e4e2de" }}>
@@ -499,31 +563,56 @@ function BoughtSection({
           <CheckCircle2 className="w-4 h-4" style={{ color: "#003527" }} />
         </div>
         <span className="font-semibold text-sm flex-1" style={{ color: "#707974" }}>In Cart</span>
-        <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "#bfc9c3" }}>
-          {boughtItems.length}
-        </span>
+        <button
+          onClick={onAddAll}
+          disabled={anyMoving}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#003527] text-white transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
+        >
+          <PackagePlus className="w-3.5 h-3.5" />
+          Add all to pantry
+        </button>
       </div>
       <div className="flex flex-col">
         {boughtItems.map((item, idx) => (
           <div
             key={item.id}
-            className="group flex items-center gap-3 px-5 py-3.5"
+            className="group flex items-center gap-3 px-5 py-3"
             style={{ borderBottom: idx < boughtItems.length - 1 ? "1px solid #e4e2de" : "none" }}
           >
-            <CheckCircle2 className="w-5 h-5 flex-shrink-0" style={{ color: "#2b6954" }} />
-            <span className="flex-1 text-sm capitalize line-through" style={{ color: "#bfc9c3" }}>
-              {item.name}
-            </span>
-            <button
-              onClick={() => onRemove(item.id)}
-              className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
-              style={{ color: "#bfc9c3" }}
-              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.color = "#ef4444"; (e.currentTarget as HTMLButtonElement).style.background = "#fef2f2"; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.color = "#bfc9c3"; (e.currentTarget as HTMLButtonElement).style.background = "transparent"; }}
-              aria-label={`Remove ${item.name}`}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            {movingIds.has(item.id) ? (
+              <div className="flex items-center gap-2 flex-1 py-1">
+                <Loader2 className="w-4 h-4 animate-spin" style={{ color: "#2b6954" }} />
+                <span className="text-sm italic" style={{ color: "#707974" }}>Moving to pantry...</span>
+              </div>
+            ) : (
+              <>
+                <button
+                  onClick={() => onUncheck(item.id)}
+                  className="flex-shrink-0 rounded-full"
+                  aria-label={`Uncheck ${item.name}`}
+                >
+                  <CheckCircle2 className="w-5 h-5" style={{ color: "#2b6954" }} />
+                </button>
+                <span className="flex-1 min-w-0 text-sm capitalize line-through truncate" style={{ color: "#8a938e" }}>
+                  {item.name}
+                </span>
+                <button
+                  onClick={() => onAddToPantry(item.id)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#003527] bg-white border border-[#e4e2de] hover:border-[#2b6954]/40 transition-colors"
+                  aria-label={`Add ${item.name} to pantry`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Pantry
+                </button>
+                <button
+                  onClick={() => onRemove(item.id)}
+                  className="p-1.5 rounded-lg text-[#bfc9c3] hover:text-red-500 hover:bg-red-50 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 transition-all"
+                  aria-label={`Remove ${item.name}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
           </div>
         ))}
       </div>

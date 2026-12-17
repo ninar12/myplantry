@@ -29,6 +29,8 @@ interface PantryContextType {
   addGroceryItem: (item: Omit<GroceryItem, "id">) => Promise<void>
   removeGroceryItem: (id: string) => void
   markGroceryBought: (id: string) => Promise<void>
+  // Check or uncheck an item on the list without moving it to the pantry.
+  setGroceryBought: (id: string, bought: boolean) => void
   checkPantryDuplicate: (name: string) => PantryItem | null
   toggleOpened: (id: string) => void
   savedRecipes: SavedRecipe[]
@@ -243,6 +245,15 @@ export function PantryProvider({ children }: { children: ReactNode }) {
     fetch(`/api/recipes?id=${id}`, { method: "DELETE" })
   }
 
+  const setGroceryBought = (id: string, bought: boolean) => {
+    setGroceryItems((prev) => prev.map((i) => (i.id === id ? { ...i, bought } : i)))
+    fetch(`/api/grocery?id=${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bought }),
+    })
+  }
+
   const markGroceryBought = async (id: string) => {
     const groceryItem = groceryItems.find((i) => i.id === id)
     if (!groceryItem) return
@@ -314,6 +325,7 @@ export function PantryProvider({ children }: { children: ReactNode }) {
         addGroceryItem,
         removeGroceryItem,
         markGroceryBought,
+        setGroceryBought,
         checkPantryDuplicate,
         toggleOpened,
         savedRecipes,
