@@ -1,3 +1,4 @@
+import { CATEGORY_PROMPT_LIST } from "@/lib/categories"
 import { ai, GEMINI_MODEL } from "@/lib/gemini"
 import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
@@ -43,7 +44,7 @@ async function lookupGemini(name: string) {
 
 Given the food item "${name}", return ONLY a raw JSON object. No markdown, no fences, no explanation:
 {
-  "category": "<Produce | Dairy | Meat & Seafood | Grains & Bread | Canned & Jarred | Condiments | Beverages | Pantry Staples | Other>",
+  "category": "<${CATEGORY_PROMPT_LIST}>",
   "pantry_days": <integer, or null if unsafe at room temp>,
   "fridge_days": <integer, or null if not applicable>,
   "freezer_days": <integer, or null if freezing not recommended>,

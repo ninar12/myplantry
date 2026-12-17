@@ -4,10 +4,11 @@ import { useState, useEffect, useRef } from "react";
 import { usePantry } from "@/context/PantryContext";
 import { PantryItem } from "@/lib/types";
 import { fetchShelfLife, pickShelfLifeDays } from "@/lib/shelfLife";
+import { PANTRY_CATEGORIES, CATEGORY_NAMES, getCategory, normalizeCategory } from "@/lib/categories";
 import Image from "next/image";
 import {
-  Clock, Trash2, PackageOpen, Package, Pencil, FlaskConical,
-  Check, X, AlertTriangle, Sparkles, Search, Flame,
+  Trash2, PackageOpen, Package, Pencil, FlaskConical,
+  Check, X, Sparkles, Search, ChevronDown,
 } from "lucide-react";
 
 type UrgencyLevel = "critical" | "warning" | "fresh" | "expired";
@@ -26,54 +27,6 @@ type EditForm = {
   name: string; category: string; quantity: number; amount: string;
   expiration_date: string; location: "fridge" | "pantry" | "freezer";
 };
-
-// Icon circle color per category
-function getCategoryColor(category: string): { bg: string; text: string } {
-  const map: Record<string, { bg: string; text: string }> = {
-    "Meat":              { bg: "#fee2e2", text: "#b91c1c" },
-    "Meat & Seafood":    { bg: "#fee2e2", text: "#b91c1c" },
-    "Seafood":           { bg: "#dbeafe", text: "#1d4ed8" },
-    "Dairy":             { bg: "#ede9fe", text: "#6d28d9" },
-    "Produce":           { bg: "#dcfce7", text: "#15803d" },
-    "Grains":            { bg: "#fef9c3", text: "#a16207" },
-    "Grains & Bread":    { bg: "#fef9c3", text: "#a16207" },
-    "Canned Goods":      { bg: "#ffedd5", text: "#c2410c" },
-    "Canned & Jarred":   { bg: "#ffedd5", text: "#c2410c" },
-    "Condiments":        { bg: "#fef3c7", text: "#b45309" },
-    "Beverages":         { bg: "#e0f2fe", text: "#0369a1" },
-    "Pantry":            { bg: "#cce6d9", text: "#003527" },
-    "Pantry Staples":    { bg: "#cce6d9", text: "#003527" },
-    "Freezer":           { bg: "#e0f2fe", text: "#0369a1" },
-    "Bakery":            { bg: "#fef9c3", text: "#a16207" },
-    "Snacks":            { bg: "#fce7f3", text: "#9d174d" },
-    "Other":             { bg: "#f5f3ef", text: "#404944" },
-  };
-  return map[category] || { bg: "#f5f3ef", text: "#404944" };
-}
-
-// Cute category emoji fallback
-function getCategoryEmoji(category: string): string {
-  const map: Record<string, string> = {
-    "Meat":            "🥩",
-    "Meat & Seafood":  "🥩",
-    "Seafood":         "🐟",
-    "Dairy":           "🧀",
-    "Produce":         "🥦",
-    "Grains":          "🌾",
-    "Grains & Bread":  "🍞",
-    "Canned Goods":    "🥫",
-    "Canned & Jarred": "🫙",
-    "Condiments":      "🧴",
-    "Beverages":       "🧃",
-    "Pantry":          "🫘",
-    "Pantry Staples":  "🫘",
-    "Freezer":         "🧊",
-    "Bakery":          "🥐",
-    "Snacks":          "🍿",
-    "Other":           "🛒",
-  };
-  return map[category] ?? "🛒";
-}
 
 // Item-level emoji — checks name keywords, falls back to category emoji
 const ITEM_EMOJI_MAP: [string[], string][] = [
@@ -191,24 +144,10 @@ function getItemEmoji(name: string, category: string): string {
   for (const [keywords, emoji] of ITEM_EMOJI_MAP) {
     if (keywords.some((k) => lower.includes(k))) return emoji;
   }
-  return getCategoryEmoji(category);
+  return getCategory(normalizeCategory(category)).emoji;
 }
 
-function ItemInitial({ name, category }: { name: string; category: string }) {
-  const { bg } = getCategoryColor(category);
-  const emoji = getItemEmoji(name, category);
-  return (
-    <div
-      className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 text-lg select-none"
-      style={{ background: bg }}
-      title={name}
-    >
-      {emoji}
-    </div>
-  );
-}
-
-export default function PantryList() {
+export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
   const { items, removeItem, toggleOpened, updateItem } = usePantry();
   // Name tags only matter once more than one person has added to this pantry.
   const isShared = new Set(items.map((i) => i.added_by_name).filter(Boolean)).size > 1;
@@ -230,6 +169,17 @@ export default function PantryList() {
   });
   const [isRecalculating, setIsRecalculating] = useState(false);
   const [confirmClearExpired, setConfirmClearExpired] = useState(false);
+  const [insightOpen, setInsightOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+
+  // Remember which panels were open between visits (this device only).
+  useEffect(() => {
+    setInsightOpen(localStorage.getItem("plantry-insight-open") === "1");
+    try {
+      const saved = JSON.parse(localStorage.getItem("plantry-collapsed-categories") ?? "[]");
+      if (Array.isArray(saved)) setCollapsed(new Set(saved.filter((x): x is string => typeof x === "string")));
+    } catch { /* ignore bad saved value */ }
+  }, []);
 
   const applyUse = async (item: PantryItem, percent: number) => {
     setUsingId(null);
@@ -299,7 +249,7 @@ export default function PantryList() {
   const startEdit = (item: PantryItem) => {
     setEditingId(item.id);
     setEditForm({
-      name: item.name, category: item.category, quantity: item.quantity,
+      name: item.name, category: normalizeCategory(item.category), quantity: item.quantity,
       amount: item.amount ?? "", expiration_date: item.expiration_date.split("T")[0],
       location: item.location,
     });
@@ -346,39 +296,34 @@ export default function PantryList() {
   const filteredItems = q ? items.filter(i => i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q)) : items;
 
   // Partition items
-  const alertItems   = filteredItems.filter(i => getUrgency(i.expiration_date).level === "critical");
   const expiredItems = filteredItems.filter(i => getUrgency(i.expiration_date).level === "expired");
   const activeItems  = filteredItems.filter(i => getUrgency(i.expiration_date).level !== "expired");
 
-  // Group active items by category
-  const byCategory = activeItems.reduce<Record<string, PantryItem[]>>((acc, item) => {
-    const cat = item.category || "Other";
-    if (!acc[cat]) acc[cat] = [];
-    acc[cat].push(item);
-    return acc;
-  }, {});
-
-  // Sort each category by urgency
-  Object.values(byCategory).forEach(list =>
-    list.sort((a, b) => {
-      const ua = getUrgency(a.expiration_date), ub = getUrgency(b.expiration_date);
-      return URGENCY_ORDER[ua.level] !== URGENCY_ORDER[ub.level]
-        ? URGENCY_ORDER[ua.level] - URGENCY_ORDER[ub.level]
-        : ua.days - ub.days;
-    })
-  );
+  // Group active items into the fixed category list, in its order, soonest-expiring first.
+  const sections = PANTRY_CATEGORIES
+    .map(category => ({
+      category,
+      list: activeItems
+        .filter(i => normalizeCategory(i.category) === category.name)
+        .sort((a, b) => {
+          const ua = getUrgency(a.expiration_date), ub = getUrgency(b.expiration_date);
+          return URGENCY_ORDER[ua.level] !== URGENCY_ORDER[ub.level]
+            ? URGENCY_ORDER[ua.level] - URGENCY_ORDER[ub.level]
+            : ua.days - ub.days;
+        }),
+    }))
+    .filter(s => s.list.length > 0);
 
   const renderItemCard = (item: PantryItem) => {
-    const { level, label } = getUrgency(item.expiration_date);
+    const { level, days } = getUrgency(item.expiration_date);
     const isEditing = editingId === item.id;
 
     if (isEditing) {
       return (
-        <div key={item.id} className="rounded-2xl px-4 py-4 col-span-full" style={{ background: "#ffffff", border: "1px solid #bfc9c3" }}>
+        <div key={item.id} className="px-4 py-4 border-t border-foreground/5 first:border-t-0 bg-background/50" style={{ background: "#ffffff", border: "1px solid #bfc9c3" }}>
           <div className="grid grid-cols-2 gap-2.5 mb-3">
             {[
               { key: "name",            label: "Name",    type: "text", value: editForm.name,            onChange: (v: string) => { setEditForm(f => ({ ...f, name: v })); recalcExpiryDebounced(v, editForm.location, items.find(i => i.id === editingId)?.opened ?? false); } },
-              { key: "category",        label: "Category",type: "text", value: editForm.category,        onChange: (v: string) => setEditForm(f => ({ ...f, category: v })) },
               { key: "amount",          label: "Amount",  type: "text", value: editForm.amount,          onChange: (v: string) => setEditForm(f => ({ ...f, amount: v })), placeholder: "e.g. 500g" },
               { key: "expiration_date", label: "Expires", type: "date", value: editForm.expiration_date, onChange: (v: string) => setEditForm(f => ({ ...f, expiration_date: v })) },
             ].map(({ key, label: lbl, type, value, onChange, placeholder }) => (
@@ -392,6 +337,17 @@ export default function PantryList() {
                 />
               </div>
             ))}
+            <div className="flex flex-col gap-1">
+              <label className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "#707974" }}>Category</label>
+              <select
+                value={editForm.category}
+                onChange={e => setEditForm(f => ({ ...f, category: e.target.value }))}
+                className="text-sm rounded-xl px-3 py-2 outline-none"
+                style={{ background: "#f5f3ef", border: "1px solid #bfc9c3", color: "#1b1c1a" }}
+              >
+                {CATEGORY_NAMES.map(name => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </div>
             <div className="flex flex-col gap-1">
               <label className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "#707974" }}>Quantity</label>
               <input
@@ -431,339 +387,276 @@ export default function PantryList() {
       );
     }
 
-    const badgeStyle = {
-      critical: { background: "#fee2e2", color: "#b91c1c" },
-      warning:  { background: "#fef3c7", color: "#b45309" },
-      fresh:    { background: "#cce6d9", color: "#003527" },
-      expired:  { background: "#f5f3ef", color: "#707974" },
+
+    const tone = {
+      critical: "text-red-600",
+      warning:  "text-amber-700",
+      fresh:    "text-muted-foreground",
+      expired:  "text-foreground/40",
     }[level];
+    const qty = item.quantity !== 1
+      ? `×${item.quantity % 1 === 0 ? item.quantity : item.quantity.toFixed(2).replace(/\.?0+$/, "")}`
+      : null;
 
     const isTapped = tappedId === item.id;
+    const iconBtn = "p-2 rounded-lg text-muted-foreground transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary/30";
 
     return (
       <div
         key={item.id}
-        className="group relative flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-all"
-        style={{
-          background: level === "critical" ? "#fff8f8" : "#ffffff",
-          border: `1px solid ${isTapped ? "#bfc9c3" : level === "critical" ? "#fecaca" : "#e4e2de"}`,
-          opacity: level === "expired" ? 0.6 : 1,
-        }}
+        className={`group relative flex items-center gap-3 px-4 py-2.5 border-t border-foreground/5 first:border-t-0 cursor-pointer transition-colors ${isTapped ? "bg-muted/40" : "hover:bg-muted/20"}`}
         onClick={() => setTappedId(isTapped ? null : item.id)}
       >
-        <ItemInitial name={item.name} category={item.category} />
+        <span className="text-lg w-6 text-center flex-shrink-0 select-none" aria-hidden="true">
+          {getItemEmoji(item.name, item.category)}
+        </span>
 
         <div className="flex-1 min-w-0">
-          <p
-            className={`font-semibold text-sm capitalize leading-tight mb-1 ${level === "expired" ? "line-through" : ""}`}
-            style={{ color: level === "expired" ? "#707974" : "#1b1c1a", fontFamily: "var(--font-plus-jakarta), sans-serif" }}
-          >
+          <p className={`text-sm font-medium capitalize truncate ${level === "expired" ? "line-through text-foreground/40" : "text-foreground"}`}>
             {item.name}
+            {item.opened && <span className="ml-1.5 text-[11px] font-normal normal-case text-amber-700">· opened</span>}
           </p>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1" style={badgeStyle}>
-              <Clock className="w-3 h-3" /> {label}
-            </span>
-            {item.amount && (
-              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full" style={{ background: "#cce6d9", color: "#003527" }}>
-                {item.amount}
-              </span>
-            )}
-            {item.quantity !== 1 && (
-              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full" style={{ background: "#f5f3ef", color: "#404944" }}>
-                ×{item.quantity % 1 === 0 ? item.quantity : item.quantity.toFixed(2).replace(/\.?0+$/, "")}
-              </span>
-            )}
-            <button
-              onClick={(e) => { e.stopPropagation(); toggleOpened(item.id); }}
-              className="text-[10px] font-medium px-2 py-0.5 rounded-full flex items-center gap-1 transition-colors"
-              style={item.opened
-                ? { background: "#fef3c7", color: "#b45309", border: "1px solid #fde68a" }
-                : { background: "#f5f3ef", color: "#707974" }}
-            >
-              {item.opened ? <PackageOpen className="w-3 h-3" /> : <Package className="w-3 h-3" />}
-              {item.opened ? "Opened" : "Sealed"}
-            </button>
-            {isShared && item.added_by_name && (
-              <span className="text-[10px] font-medium px-2 py-0.5" style={{ color: "#707974" }}>
-                · {item.added_by_name}
-              </span>
-            )}
-          </div>
+          {isShared && item.added_by_name && (
+            <p className="text-[11px] text-foreground/45 leading-tight">added by {item.added_by_name}</p>
+          )}
         </div>
 
-        {/* Actions */}
-        <div className={`flex items-center gap-1 transition-opacity flex-shrink-0 ${isTapped ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}>
+        {(item.amount || qty) && (
+          <span className="text-xs text-muted-foreground flex-shrink-0 whitespace-nowrap">
+            {[item.amount, qty].filter(Boolean).join(" ")}
+          </span>
+        )}
+
+        {/* Actions (shown on hover, focus or tap) */}
+        <div className={`items-center gap-0.5 flex-shrink-0 ${isTapped ? "flex" : "hidden group-hover:flex focus-within:flex"}`}>
+          <button
+            onClick={(e) => { e.stopPropagation(); toggleOpened(item.id); }}
+            className={`${iconBtn} hover:bg-muted hover:text-foreground`}
+            aria-label={item.opened ? "Opened (tap to mark sealed)" : "Sealed (tap to mark opened)"}
+            title={item.opened ? "Opened (tap to mark sealed)" : "Sealed (tap to mark opened)"}
+          >
+            {item.opened ? <PackageOpen className="w-4 h-4" /> : <Package className="w-4 h-4" />}
+          </button>
           <div className="relative">
             <button
               onClick={(e) => { e.stopPropagation(); setUsingId(usingId === item.id ? null : item.id); setCustomPct(""); }}
-              className="p-1.5 rounded-xl transition-colors"
-              style={{ color: "#707974" }}
-              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "#f5f3ef"; (e.currentTarget as HTMLElement).style.color = "#2b6954"; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = "transparent"; (e.currentTarget as HTMLElement).style.color = "#707974"; }}
+              className={`${iconBtn} hover:bg-muted hover:text-secondary`}
+              aria-label="Use ingredient"
               title="Use ingredient"
             >
               <FlaskConical className="w-4 h-4" />
             </button>
             {usingId === item.id && (
-              <div className="absolute right-0 top-full mt-1 z-20 rounded-2xl shadow-xl p-3 min-w-[148px]" style={{ background: "#ffffff", border: "1px solid #e4e2de" }}>
-                <p className="text-[10px] font-semibold uppercase tracking-wider mb-2 px-1" style={{ color: "#707974" }}>Used how much?</p>
+              <div className="absolute right-0 top-full mt-1 z-20 rounded-2xl shadow-xl p-3 min-w-[148px] bg-card border border-foreground/10" onClick={e => e.stopPropagation()}>
+                <p className="text-[10px] font-semibold uppercase tracking-wider mb-2 px-1 text-muted-foreground">Used how much?</p>
                 <div className="flex flex-col gap-1">
                   {[25, 50, 75, 100].map(pct => (
                     <button key={pct} onClick={() => applyUse(item, pct)}
-                      className="text-xs font-medium px-3 py-1.5 rounded-lg text-left transition-colors"
-                      style={pct === 100 ? { color: "#dc2626" } : { color: "#1b1c1a" }}
-                      onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = pct === 100 ? "#fef2f2" : "#f5f3ef"}
-                      onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = "transparent"}
+                      className={`text-xs font-medium px-3 py-1.5 rounded-lg text-left transition-colors ${pct === 100 ? "text-red-600 hover:bg-red-50" : "text-foreground hover:bg-muted/60"}`}
                     >
                       {pct}%{pct === 100 ? (item.quantity > 1 ? " — open next" : " — all of it") : ""}
                     </button>
                   ))}
-                  <div className="flex items-center gap-1 mt-1 pt-1" style={{ borderTop: "1px solid #f5f3ef" }}>
+                  <div className="flex items-center gap-1 mt-1 pt-1 border-t border-muted">
                     <input
                       type="number" min={1} max={100} placeholder="Custom %" value={customPct}
                       onChange={e => setCustomPct(e.target.value)}
                       onKeyDown={e => { if (e.key === "Enter") { const v = Math.min(100, Math.max(1, Number(customPct))); if (v) applyUse(item, v); } }}
-                      className="w-full text-xs rounded-lg px-2 py-1.5 outline-none"
-                      style={{ background: "#f5f3ef", border: "1px solid #bfc9c3", color: "#1b1c1a" }}
+                      className="w-full text-xs rounded-lg px-2 py-1.5 outline-none bg-background border border-border text-foreground"
                     />
                     <button
                       onClick={() => { const v = Math.min(100, Math.max(1, Number(customPct))); if (v) applyUse(item, v); }}
                       disabled={!customPct}
-                      className="text-xs font-semibold px-2 py-1.5 rounded-lg disabled:opacity-30 text-white"
-                      style={{ background: "#003527" }}
+                      className="text-xs font-semibold px-2 py-1.5 rounded-lg disabled:opacity-30 text-white bg-foreground"
                     >Go</button>
                   </div>
                 </div>
               </div>
             )}
           </div>
-          <button onClick={(e) => { e.stopPropagation(); startEdit(item); }} className="p-1.5 rounded-xl transition-colors" style={{ color: "#707974" }}
-            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "#f5f3ef"; (e.currentTarget as HTMLElement).style.color = "#003527"; }}
-            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = "transparent"; (e.currentTarget as HTMLElement).style.color = "#707974"; }}
-          >
+          <button onClick={(e) => { e.stopPropagation(); startEdit(item); }} className={`${iconBtn} hover:bg-muted hover:text-foreground`} aria-label="Edit">
             <Pencil className="w-4 h-4" />
           </button>
-          <button onClick={(e) => { e.stopPropagation(); removeItem(item.id); }} className="p-1.5 rounded-xl transition-colors" style={{ color: "#707974" }}
-            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = "#fef2f2"; (e.currentTarget as HTMLElement).style.color = "#dc2626"; }}
-            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = "transparent"; (e.currentTarget as HTMLElement).style.color = "#707974"; }}
-          >
+          <button onClick={(e) => { e.stopPropagation(); removeItem(item.id); }} className={`${iconBtn} hover:bg-red-50 hover:text-red-600`} aria-label="Delete">
             <Trash2 className="w-4 h-4" />
           </button>
         </div>
+
+        <span className={`text-xs font-semibold w-12 text-right flex-shrink-0 ${tone}`}>
+          {level === "expired" ? "expired" : days === 0 ? "Today" : days >= 60 ? `${Math.round(days / 30)} mo` : `${days}d`}
+        </span>
       </div>
     );
   };
 
-  const sidebarItems = items
+  // Items to use up soon (by the threshold set in Profile), soonest first.
+  const useSoon = items
     .filter(i => {
       const { days } = getUrgency(i.expiration_date);
       return days >= 0 && days <= expiryWarningDays;
     })
-    .sort((a, b) => getUrgency(a.expiration_date).days - getUrgency(b.expiration_date).days)
-    .slice(0, 6);
+    .sort((a, b) => getUrgency(a.expiration_date).days - getUrgency(b.expiration_date).days);
+  const allExpired = items.filter(i => getUrgency(i.expiration_date).level === "expired");
+  const categoryCount = new Set(items.map(i => normalizeCategory(i.category))).size;
+
+  const cap = (name: string) => name.replace(/\b\w/g, c => c.toUpperCase());
+  const insightHeadline = useSoon.length === 0
+    ? "Everything looks fresh"
+    : useSoon.length === 1
+      ? `Use your ${cap(useSoon[0].name)} soon`
+      : useSoon.length === 2
+        ? `${cap(useSoon[0].name)} and ${cap(useSoon[1].name)} to use soon`
+        : `${cap(useSoon[0].name)}, ${cap(useSoon[1].name)} + ${useSoon.length - 2} more to use soon`;
+
+  const toggleInsight = () => {
+    const next = !insightOpen;
+    setInsightOpen(next);
+    localStorage.setItem("plantry-insight-open", next ? "1" : "0");
+  };
+
+  const toggleCategory = (name: string) => {
+    setCollapsed(prev => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name); else next.add(name);
+      localStorage.setItem("plantry-collapsed-categories", JSON.stringify([...next]));
+      return next;
+    });
+  };
 
   return (
-    <div className="flex flex-col gap-4">
-    <div className="relative">
-      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none" style={{ color: "#9ca39f" }} />
-      <input
-        type="text"
-        value={search}
-        onChange={e => setSearch(e.target.value)}
-        placeholder="Search ingredients…"
-        className="w-full pl-10 pr-4 py-2.5 rounded-xl text-sm outline-none transition-all"
-        style={{ background: "#ffffff", border: "1px solid #e4e2de", color: "#1b1c1a" }}
-        onFocus={e => (e.target.style.borderColor = "#2b6954")}
-        onBlur={e => (e.target.style.borderColor = "#e4e2de")}
-      />
-    </div>
-    <div className="flex flex-col lg:flex-row gap-6 items-start">
-
-      {/* ── LEFT SIDEBAR ── */}
-      <div className="w-full lg:w-72 xl:w-80 flex-shrink-0 flex flex-col gap-4 lg:sticky lg:top-6">
-
-        {/* Expiring Soon */}
-        {sidebarItems.length > 0 && (
-          <div className="rounded-2xl overflow-hidden" style={{ border: "1px solid #fcd9a0" }}>
-            {/* Header */}
-            <div
-              className="px-5 py-4 flex items-center justify-between"
-              style={{ background: "linear-gradient(135deg, #fffbeb 0%, #fff7ed 100%)", borderBottom: "1px solid #fcd9a0" }}
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "#fed7aa" }}>
-                  <Flame className="w-4 h-4" style={{ color: "#ea580c" }} />
-                </div>
-                <div>
-                  <p className="text-sm font-bold leading-tight" style={{ color: "#1b1c1a", fontFamily: "var(--font-plus-jakarta), sans-serif" }}>
-                    Use these up
-                  </p>
-                  <p className="text-[10px]" style={{ color: "#b45309" }}>
-                    within {expiryWarningDays} day{expiryWarningDays !== 1 ? "s" : ""}
-                  </p>
-                </div>
-              </div>
-              <span
-                className="text-lg font-extrabold"
-                style={{ color: "#ea580c", fontFamily: "var(--font-plus-jakarta), sans-serif" }}
-              >
-                {sidebarItems.length}
-              </span>
-            </div>
-
-            {/* Items */}
-            <div className="p-3 flex flex-col gap-1.5" style={{ background: "#fffdf9" }}>
-              {sidebarItems.map((item) => {
-                const { days } = getUrgency(item.expiration_date);
-                const isToday = days === 0;
-                const isCritical = days <= 1;
-                const accent = isCritical ? "#ef4444" : days <= 3 ? "#f97316" : "#f59e0b";
-                const rowBg  = isCritical ? "#fef2f2" : days <= 3 ? "#fff7ed" : "#fffbeb";
-                const barPct = Math.max(6, Math.round(((expiryWarningDays - days) / expiryWarningDays) * 100));
-
-                return (
-                  <div
-                    key={item.id}
-                    className="rounded-xl px-3 pt-2.5 pb-2 flex flex-col gap-1.5"
-                    style={{ background: rowBg }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p
-                        className="text-sm font-semibold capitalize truncate"
-                        style={{ color: "#1b1c1a", fontFamily: "var(--font-plus-jakarta), sans-serif" }}
-                      >
-                        {item.name}
-                      </p>
-                      <span
-                        className="text-xs font-bold flex-shrink-0 px-2 py-0.5 rounded-full"
-                        style={{ background: accent + "22", color: accent }}
-                      >
-                        {isToday ? "today" : `${days}d`}
-                      </span>
-                    </div>
-                    {/* Countdown bar — fills left-to-right as deadline approaches */}
-                    <div className="w-full h-1 rounded-full overflow-hidden" style={{ background: "rgba(0,0,0,0.07)" }}>
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${barPct}%`, background: accent, transition: "width 0.6s ease" }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Footer hint */}
-            <div className="px-4 py-2.5 flex items-center gap-1.5" style={{ background: "#fff7ed", borderTop: "1px solid #fcd9a0" }}>
-              <AlertTriangle className="w-3 h-3 flex-shrink-0" style={{ color: "#f59e0b" }} />
-              <p className="text-[10px]" style={{ color: "#b45309" }}>
-                Threshold set in your profile
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Larder Insight */}
-        <div
-          className="rounded-2xl px-5 py-5 relative overflow-hidden"
-          style={{ background: "linear-gradient(135deg, #003527 0%, #064e3b 100%)" }}
-        >
-          <div className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(ellipse at top right, rgba(149,211,186,0.12) 0%, transparent 60%)" }} />
-          <div className="relative">
-            <div className="flex items-center gap-2 mb-3">
-              <div className="w-7 h-7 rounded-xl flex items-center justify-center" style={{ background: "rgba(255,255,255,0.15)" }}>
-                <Sparkles className="w-3.5 h-3.5 text-white" />
-              </div>
-              <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "rgba(149,211,186,0.8)" }}>Larder Insight</span>
-            </div>
-            <p className="text-sm text-white leading-relaxed mb-4">
-              {alertItems.length > 0
-                ? alertItems.length === 1
-                  ? `Use your ${alertItems[0].name} before it expires — generate a recipe to make the most of it.`
-                  : `You have ${alertItems.length} ingredients expiring within 2 days. Generate a recipe to use them up.`
-                : `You have ${items.length} ingredient${items.length !== 1 ? "s" : ""} in your larder. Generate a recipe to see what's possible.`}
-            </p>
-            <div className="text-xs font-semibold text-white/60">
-              {Object.keys(byCategory).length} categories · {items.length} items
-            </div>
-          </div>
-        </div>
-
+    <div className="flex flex-col gap-4 w-full max-w-3xl">
+      <div className="relative">
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none text-foreground/40" />
+        <input
+          type="text"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="Search ingredients…"
+          aria-label="Search ingredients"
+          className="w-full pl-10 pr-4 py-2.5 rounded-xl text-sm bg-card border border-foreground/10 text-foreground placeholder:text-foreground/40 focus:outline-none focus:ring-2 focus:ring-secondary/30 focus:border-secondary transition-colors"
+        />
       </div>
 
-      {/* ── RIGHT MAIN AREA ── */}
-      <div className="flex-1 min-w-0 flex flex-col gap-6">
-
-        {/* Category sections */}
-        {Object.entries(byCategory).map(([category, categoryItems]) => (
-          <div key={category}>
-            <div className="flex items-center gap-3 mb-3">
-              <h3
-                className="text-xs font-bold uppercase tracking-widest"
-                style={{ color: "#707974" }}
+      {/* ── Larder Insight (tap to expand) ── */}
+      <div className="rounded-2xl overflow-hidden text-white bg-gradient-to-br from-[#003527] to-[#064e3b] shadow-sm">
+        <button
+          onClick={toggleInsight}
+          aria-expanded={insightOpen}
+          className="w-full flex items-center gap-3 px-4 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+        >
+          <span className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 bg-white/15">
+            <Sparkles className="w-4 h-4" />
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-[10px] font-bold uppercase tracking-widest text-[#95d3ba]/80">Larder Insight</span>
+            <span className="block text-sm font-semibold truncate">{insightHeadline}</span>
+          </span>
+          <ChevronDown className={`w-4 h-4 flex-shrink-0 text-white/70 transition-transform ${insightOpen ? "rotate-180" : ""}`} />
+        </button>
+        {insightOpen && (
+          <div className="px-4 pb-4 sm:pl-[60px] text-sm leading-relaxed text-white/85">
+            <p>
+              {useSoon.length > 0
+                ? `${useSoon.length === 1 ? "This expires" : `These ${useSoon.length} expire`} within ${expiryWarningDays} day${expiryWarningDays !== 1 ? "s" : ""}. Cook ${useSoon.length === 1 ? "it" : "them"} first:`
+                : `You have ${items.length} ingredient${items.length !== 1 ? "s" : ""} and nothing is about to expire.`}
+            </p>
+            {useSoon.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-2.5">
+                {useSoon.slice(0, 8).map(item => {
+                  const { days } = getUrgency(item.expiration_date);
+                  return (
+                    <span key={item.id} className="inline-flex items-center gap-1.5 bg-card text-foreground rounded-full px-2.5 py-1 text-xs font-semibold">
+                      <span aria-hidden="true">{getItemEmoji(item.name, item.category)}</span>
+                      <span className="capitalize">{item.name}</span>
+                      <span className={days <= 2 ? "text-red-600" : "text-amber-700"}>{days === 0 ? "today" : `${days}d`}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+            {onCook && (
+              <button
+                onClick={onCook}
+                className="mt-3.5 inline-flex items-center gap-1.5 bg-[#FFC629] text-[#003527] font-semibold text-sm px-4 py-2 rounded-xl hover:brightness-105 active:scale-[0.98] transition-all"
               >
-                {category}
-              </h3>
-              <div className="flex-1 h-px" style={{ background: "#e4e2de" }} />
-              <span
-                className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                style={{ background: "#f5f3ef", color: "#707974" }}
-              >
-                {categoryItems.length}
-              </span>
-            </div>
-            <div className="flex flex-col gap-2">
-              {categoryItems.map(item => renderItemCard(item))}
-            </div>
+                <Sparkles className="w-4 h-4" />
+                {useSoon.length > 0 ? "Make a recipe with these" : "Make a recipe"}
+              </button>
+            )}
+            <p className="text-xs text-white/55 mt-3">
+              {items.length} item{items.length !== 1 ? "s" : ""} · {categoryCount} categor{categoryCount !== 1 ? "ies" : "y"}
+              {allExpired.length > 0 && ` · ${allExpired.length} expired`}
+            </p>
           </div>
-        ))}
+        )}
+      </div>
 
-        {/* Expired section */}
-        {expiredItems.length > 0 && (
-          <div>
-            <div className="flex items-center gap-3 mb-3">
-              <h3 className="text-xs font-bold uppercase tracking-widest" style={{ color: "#bfc9c3" }}>Expired</h3>
-              <div className="flex-1 h-px" style={{ background: "#e4e2de" }} />
-              <span className="text-[10px] font-semibold" style={{ color: "#bfc9c3" }}>{expiredItems.length}</span>
-              {confirmClearExpired ? (
-                <span className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-semibold" style={{ color: "#707974" }}>
-                    Remove {expiredItems.length}?
-                  </span>
-                  <button
-                    onClick={() => { expiredItems.forEach(item => removeItem(item.id)); setConfirmClearExpired(false); }}
-                    className="text-[11px] font-bold px-2.5 py-1 rounded-full"
-                    style={{ background: "#dc2626", color: "#ffffff" }}
-                  >
-                    Clear
-                  </button>
-                  <button
-                    onClick={() => setConfirmClearExpired(false)}
-                    className="text-[11px] font-semibold px-2.5 py-1 rounded-full"
-                    style={{ background: "#f5f3ef", color: "#707974" }}
-                  >
-                    Cancel
-                  </button>
-                </span>
-              ) : (
+      {/* ── Category cards ── */}
+      {sections.length === 0 && expiredItems.length === 0 && (
+        <p className="text-sm text-muted-foreground text-center py-8">Nothing matches &ldquo;{search}&rdquo;.</p>
+      )}
+      {sections.map(({ category, list }) => {
+        const isCollapsed = collapsed.has(category.name) && !q;
+        return (
+          <section key={category.name} className="bg-card rounded-2xl border border-foreground/10 shadow-sm overflow-visible">
+            <button
+              onClick={() => toggleCategory(category.name)}
+              aria-expanded={!isCollapsed}
+              className="w-full flex items-center gap-3 px-4 py-3 text-left rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary/30"
+            >
+              <span className={`w-8 h-8 rounded-xl flex items-center justify-center text-base flex-shrink-0 ${category.tint}`} aria-hidden="true">
+                {category.emoji}
+              </span>
+              <h3 className="flex-1 text-base font-bold text-foreground">{category.name}</h3>
+              <span className="text-xs font-semibold text-muted-foreground">{list.length}</span>
+              <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${isCollapsed ? "-rotate-90" : ""}`} />
+            </button>
+            {!isCollapsed && (
+              <div className="border-t border-foreground/5">
+                {list.map(item => renderItemCard(item))}
+              </div>
+            )}
+          </section>
+        );
+      })}
+
+      {/* ── Expired ── */}
+      {expiredItems.length > 0 && (
+        <section className="rounded-2xl border border-dashed border-border">
+          <div className="flex items-center gap-2 px-4 py-3">
+            <h3 className="flex-1 text-sm text-muted-foreground">
+              {expiredItems.length} expired item{expiredItems.length !== 1 ? "s" : ""}
+            </h3>
+            {confirmClearExpired ? (
+              <span className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-muted-foreground">Remove {expiredItems.length}?</span>
                 <button
-                  onClick={() => setConfirmClearExpired(true)}
-                  className="text-[11px] font-semibold px-2.5 py-1 rounded-full"
-                  style={{ background: "#f5f3ef", color: "#707974" }}
+                  onClick={() => { expiredItems.forEach(item => removeItem(item.id)); setConfirmClearExpired(false); }}
+                  className="text-xs font-bold px-3 py-1.5 rounded-full bg-red-600 text-white"
                 >
                   Clear
                 </button>
-              )}
-            </div>
-            <div className="flex flex-col gap-2">
-              {expiredItems.map(item => renderItemCard(item))}
-            </div>
+                <button
+                  onClick={() => setConfirmClearExpired(false)}
+                  className="text-xs font-semibold px-3 py-1.5 rounded-full bg-muted/60 text-muted-foreground"
+                >
+                  Cancel
+                </button>
+              </span>
+            ) : (
+              <button
+                onClick={() => setConfirmClearExpired(true)}
+                className="text-xs font-semibold px-3 py-1.5 rounded-full bg-muted/60 text-muted-foreground hover:text-foreground"
+              >
+                Clear
+              </button>
+            )}
           </div>
-        )}
-
-      </div>
-    </div>
+          <div className="border-t border-dashed border-border">
+            {expiredItems.map(item => renderItemCard(item))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
