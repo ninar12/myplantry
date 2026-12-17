@@ -14,6 +14,8 @@ export interface PantryItem {
   opened: boolean;
   expiration_date: string; // ISO date string
   location: "fridge" | "pantry" | "freezer";
+  // Who added it; only shown when a pantry is shared by more than one person.
+  added_by_name?: string;
 }
 
 export interface GroceryItem {

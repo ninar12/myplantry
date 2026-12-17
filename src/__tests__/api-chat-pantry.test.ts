@@ -4,6 +4,10 @@ import { NextRequest } from "next/server";
 
 vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
+vi.mock("@/lib/pantryOwner", async (orig) => ({
+  ...(await orig<typeof import("@/lib/pantryOwner")>()),
+  getPantryOwnerId: vi.fn(async (id: string) => id),
+}));
 vi.mock("@/lib/aiUsage", () => ({
   reserveAiUsage: vi.fn().mockResolvedValue({ allowed: true }),
   checkAiUsageAnomaly: vi.fn().mockResolvedValue(undefined),

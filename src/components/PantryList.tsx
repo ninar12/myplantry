@@ -210,6 +210,8 @@ function ItemInitial({ name, category }: { name: string; category: string }) {
 
 export default function PantryList() {
   const { items, removeItem, toggleOpened, updateItem } = usePantry();
+  // Name tags only matter once more than one person has added to this pantry.
+  const isShared = new Set(items.map((i) => i.added_by_name).filter(Boolean)).size > 1;
   const [editingId,        setEditingId]        = useState<string | null>(null);
   const [usingId,          setUsingId]          = useState<string | null>(null);
   const [tappedId,         setTappedId]         = useState<string | null>(null);
@@ -481,6 +483,11 @@ export default function PantryList() {
               {item.opened ? <PackageOpen className="w-3 h-3" /> : <Package className="w-3 h-3" />}
               {item.opened ? "Opened" : "Sealed"}
             </button>
+            {isShared && item.added_by_name && (
+              <span className="text-[10px] font-medium px-2 py-0.5" style={{ color: "#707974" }}>
+                · {item.added_by_name}
+              </span>
+            )}
           </div>
         </div>
 

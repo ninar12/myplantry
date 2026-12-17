@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { supabase, getOrCreateUser } from "@/lib/supabase"
 import { getPantryItems, formatPantryForPrompt } from "@/lib/pantryItems"
+import { getPantryOwnerId } from "@/lib/pantryOwner"
 import { reserveAiUsage, checkAiUsageAnomaly, aiUsageLimitResponse, aiRateLimitResponse } from "@/lib/aiUsage"
 import { keepAlive } from "@/lib/keepAlive"
 
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
   // items added, scanned, edited or removed since (on any device) are always included.
   let pantryContext: string
   try {
-    pantryContext = formatPantryForPrompt(await getPantryItems(userId))
+    pantryContext = formatPantryForPrompt(await getPantryItems(await getPantryOwnerId(userId)))
   } catch (e) {
     console.error("chat pantry load error:", e)
     return NextResponse.json(
