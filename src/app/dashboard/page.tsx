@@ -1,7 +1,25 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
+import { supabase, getOrCreateUser } from "@/lib/supabase";
+import { shortName } from "@/lib/pantryOwner";
 import DashboardShell from "@/components/DashboardShell";
+
+// Name of the person whose pantry this user joined, or null if it's their own.
+async function sharedPantryOwnerName(userId: string): Promise<string | null> {
+  const { data: me } = await supabase
+    .from("users")
+    .select("pantry_owner_id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (!me?.pantry_owner_id) return null;
+  const { data: owner } = await supabase
+    .from("users")
+    .select("name, email")
+    .eq("id", me.pantry_owner_id)
+    .maybeSingle();
+  return owner ? shortName(owner.name, owner.email) : null;
+}
 
 export default async function DashboardPage({
   searchParams,
@@ -10,11 +28,19 @@ export default async function DashboardPage({
 }) {
   const session = await getServerSession(authOptions);
 
-  if (!session) {
+  if (!session?.user?.email) {
     redirect("/");
   }
 
   const { joined } = await searchParams;
+  const userId = await getOrCreateUser(session.user.email, session.user.name);
+  const ownerName = await sharedPantryOwnerName(userId).catch(() => null);
 
-  return <DashboardShell userName={session.user?.name} joinedPantryOf={joined ?? null} />;
+  return (
+    <DashboardShell
+      userName={session.user?.name}
+      joinedPantryOf={joined ?? null}
+      sharedPantryOf={ownerName}
+    />
+  );
 }

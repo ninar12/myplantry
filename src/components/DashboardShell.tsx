@@ -37,20 +37,37 @@ const NAV_ITEMS: { id: Section; label: string; icon: React.ElementType }[] = [
 export default function DashboardShell({
   userName,
   joinedPantryOf = null,
+  sharedPantryOf = null,
 }: {
   userName?: string | null
   // Set right after someone joins a shared pantry from an invite link.
   joinedPantryOf?: string | null
+  // Owner's name when this user is in someone else's pantry; they get the simple view.
+  sharedPantryOf?: string | null
 }) {
   const [active, setActive] = useState<Section>("pantry")
   const [showAdd, setShowAdd] = useState(false)
   const [addMode, setAddMode] = useState<"single" | "bulk">("single")
   // Which bulk option to open straight into (e.g. the receipt shortcut), or null for the picker
   const [bulkStart, setBulkStart] = useState<"receipt" | null>(null)
-  const [showBetaBanner, setShowBetaBanner] = useState(!joinedPantryOf)
+  const [showBetaBanner, setShowBetaBanner] = useState(!joinedPantryOf && !sharedPantryOf)
   const [showJoinedWelcome, setShowJoinedWelcome] = useState(!!joinedPantryOf)
   const [showBugReport, setShowBugReport] = useState(false)
   const { data: session } = useSession()
+
+  // People who joined someone's pantry start in a simple view: just the pantry and a
+  // big Add button. "More" reveals recipes, chat and grocery, and the choice is kept.
+  const [showMore, setShowMore] = useState(false)
+  useEffect(() => {
+    setShowMore(localStorage.getItem("plantry-show-more") === "1")
+  }, [])
+  const toggleMore = (on: boolean) => {
+    setShowMore(on)
+    localStorage.setItem("plantry-show-more", on ? "1" : "0")
+    if (!on) setActive("pantry")
+  }
+  const simple = !!sharedPantryOf && !showMore
+  const navItems = simple ? [] : NAV_ITEMS
 
   // Drop ?joined= so a refresh doesn't show the welcome again.
   useEffect(() => {
@@ -100,7 +117,7 @@ export default function DashboardShell({
 
         {/* Nav items */}
         <nav className="flex-1 px-3 py-4 flex flex-col gap-1 overflow-y-auto">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          {navItems.map(({ id, label, icon: Icon }) => {
             const isActive = active === id
             const count = counts[id]
             return (
@@ -184,7 +201,7 @@ export default function DashboardShell({
         </header>
 
         {/* Page content */}
-        <main className="flex-1 px-4 py-6 pb-28 lg:pb-10 lg:px-8">
+        <main className={`flex-1 px-4 py-6 lg:pb-10 lg:px-8 ${simple ? "pb-10" : "pb-28"}`}>
           {/* Beta banner */}
           {/* First visit after joining a shared pantry: say where they are and how to add */}
           {showJoinedWelcome && active === "pantry" && (
@@ -199,12 +216,12 @@ export default function DashboardShell({
                     : ""}
                   Add what you buy and you&apos;ll both see it.
                 </p>
-                <button
+                {!simple && <button
                   onClick={() => { setShowJoinedWelcome(false); setAddMode("single"); setShowAdd(true) }}
                   className="mt-3 flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[#003527] text-white hover:bg-[#2b6954] active:scale-[0.98] transition-all">
                   <Plus className="w-4 h-4" />
                   Add something
-                </button>
+                </button>}
               </div>
               <button
                 onClick={() => setShowJoinedWelcome(false)}
@@ -242,14 +259,19 @@ export default function DashboardShell({
             <div>
               <h1 className="text-2xl font-bold text-[#003527] tracking-tight">
                 {active === "pantry" &&
-                  `Hey${displayName ? ` ${displayName.split(" ")[0]}` : ""}!`}
+                  (sharedPantryOf
+                    ? `${sharedPantryOf}'s pantry`
+                    : `Hey${displayName ? ` ${displayName.split(" ")[0]}` : ""}!`)}
                 {active === "grocery" && "Grocery List"}
                 {active === "recipes" && "Recipes"}
                 {active === "chat" && "Ask YourPlantry"}
                 {active === "profile" && "Profile & Preferences"}
               </h1>
               <p className="text-[#003527]/50 text-sm mt-0.5">
-                {active === "pantry" && "Here's what's in your pantry."}
+                {active === "pantry" &&
+                  (sharedPantryOf
+                    ? "Shared with you. Add what you buy and you'll both see it."
+                    : "Here's what's in your pantry.")}
                 {active === "grocery" && "Items you need to pick up."}
                 {active === "recipes" &&
                   "Generate and save recipes from your pantry."}
@@ -258,7 +280,12 @@ export default function DashboardShell({
               </p>
               {active === "pantry" && items.length > 0 && (
                 <div className="flex items-center gap-2 mt-2.5 flex-wrap">
-                  {expiringItems.length > 0 ? (
+                  {expiringItems.length > 0 && simple ? (
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-red-600 bg-red-50 border border-red-100 px-2.5 py-1 rounded-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse" />
+                      {expiringItems.length} expiring soon
+                    </span>
+                  ) : expiringItems.length > 0 ? (
                     <button
                       onClick={() => setActive("recipes")}
                       className="flex items-center gap-1.5 text-xs font-medium text-red-600 bg-red-50 border border-red-100 px-2.5 py-1 rounded-full hover:bg-red-100 transition-colors">
@@ -278,7 +305,7 @@ export default function DashboardShell({
                 </div>
               )}
             </div>
-            {active === "pantry" && !showAdd && (
+            {active === "pantry" && !showAdd && !simple && (
               <button
                 onClick={() => setShowAdd(true)}
                 className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all shadow-sm self-start bg-[#003527] text-white hover:bg-[#2b6954] active:scale-[0.98]">
@@ -291,6 +318,14 @@ export default function DashboardShell({
           {/* Pantry */}
           {active === "pantry" && (
             <div className="flex flex-col gap-6">
+              {simple && !showAdd && (
+                <button
+                  onClick={() => { setShowJoinedWelcome(false); setAddMode("single"); setShowAdd(true) }}
+                  className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl text-base font-semibold shadow-sm bg-[#003527] text-white hover:bg-[#2b6954] active:scale-[0.98] transition-all">
+                  <Plus className="w-5 h-5" />
+                  Add or scan a receipt
+                </button>
+              )}
               {showAdd && (
                 <div className="bg-white rounded-2xl shadow-sm border border-[#003527]/10 overflow-hidden">
                   {/* Header: title + close, then mode toggle */}
@@ -298,7 +333,9 @@ export default function DashboardShell({
                     <div className="flex items-center justify-between gap-3">
                       <h2 className="font-semibold text-[#003527] min-w-0">
                         Add to{" "}
-                        {displayName
+                        {sharedPantryOf
+                          ? `${sharedPantryOf}'s pantry`
+                          : displayName
                           ? `${displayName.split(" ")[0]}'s Kitchen Stash`
                           : "Kitchen Stash"}
                       </h2>
@@ -350,6 +387,13 @@ export default function DashboardShell({
                 </div>
               )}
               <PantryList />
+              {sharedPantryOf && (
+                <button
+                  onClick={() => toggleMore(!showMore)}
+                  className="self-center px-4 py-2.5 rounded-xl text-sm font-medium text-[#003527]/50 hover:text-[#003527] hover:bg-[#003527]/5 transition-colors">
+                  {showMore ? "Back to the simple view" : "More: recipes, chat and grocery list"}
+                </button>
+              )}
             </div>
           )}
 
@@ -382,8 +426,8 @@ export default function DashboardShell({
         </main>
 
         {/* ── Bottom nav (mobile) ─────────────────────────────────────── */}
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-[#003527]/10 z-30 flex">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+        <nav className={`lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-[#003527]/10 z-30 ${simple ? "hidden" : "flex"}`}>
+          {navItems.map(({ id, label, icon: Icon }) => {
             const isActive = active === id
             const count = counts[id]
             return (
