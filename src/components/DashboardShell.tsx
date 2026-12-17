@@ -78,7 +78,8 @@ export default function DashboardShell({
     if (!on) setActive("pantry")
   }
   const simple = !!sharedPantryOf && !showMore
-  const navItems = simple ? [] : NAV_ITEMS
+  // The simple view keeps just Pantry and Grocery in the nav.
+  const navItems = simple ? NAV_ITEMS.filter((n) => n.id === "pantry" || n.id === "grocery") : NAV_ITEMS
 
   // Drop ?joined= so a refresh doesn't show the welcome again.
   useEffect(() => {
@@ -212,7 +213,7 @@ export default function DashboardShell({
         </header>
 
         {/* Page content */}
-        <main className={`flex-1 px-4 py-6 lg:pb-10 lg:px-8 ${simple ? "pb-10" : "pb-28"}`}>
+        <main className="flex-1 px-4 py-6 pb-28 lg:pb-10 lg:px-8">
           {/* Beta banner */}
           {previewingRoommate && (
             <div className="flex items-center gap-3 rounded-2xl px-4 py-3 mb-5 text-sm bg-amber-50 border border-amber-200 text-amber-800">
@@ -424,7 +425,7 @@ export default function DashboardShell({
                 <button
                   onClick={() => toggleMore(!showMore)}
                   className="self-center px-4 py-2.5 rounded-xl text-sm font-medium text-[#003527]/50 hover:text-[#003527] hover:bg-[#003527]/5 transition-colors">
-                  {showMore ? "Back to the simple view" : "More: recipes, chat and grocery list"}
+                  {showMore ? "Back to the simple view" : "More: recipes and chat"}
                 </button>
               )}
             </div>
@@ -459,7 +460,7 @@ export default function DashboardShell({
         </main>
 
         {/* ── Bottom nav (mobile) ─────────────────────────────────────── */}
-        <nav className={`lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-[#003527]/10 z-30 ${simple ? "hidden" : "flex"}`}>
+        <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-[#003527]/10 z-30 flex">
           {navItems.map(({ id, label, icon: Icon }) => {
             const isActive = active === id
             const count = counts[id]
