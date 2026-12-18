@@ -151,7 +151,7 @@ async function runScan(
       typeof entry.quantity === "number" && entry.quantity >= 1 ? Math.round(entry.quantity) : 1;
     return [{
       name,
-      category: normalizeCategory(typeof entry.category === "string" ? entry.category : null),
+      category: normalizeCategory(typeof entry.category === "string" ? entry.category : null, name),
       quantity,
       expiration_date: new Date(now + shelfLifeDays * 24 * 60 * 60 * 1000).toISOString(),
       location:

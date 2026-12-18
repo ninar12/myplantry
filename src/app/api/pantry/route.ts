@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
       user_id: ownerId,
       added_by: userId,
       name: body.name,
-      category: normalizeCategory(body.category),
+      category: normalizeCategory(body.category, body.name),
       quantity: body.quantity ?? 1,
       amount: body.amount ?? null,
       opened: body.opened ?? false,
@@ -85,7 +85,7 @@ export async function PATCH(req: NextRequest) {
   const updates: Record<string, unknown> = {};
   if (body.opened !== undefined) updates.opened = body.opened;
   if (body.name !== undefined) updates.name = body.name;
-  if (body.category !== undefined) updates.category = normalizeCategory(body.category);
+  if (body.category !== undefined) updates.category = normalizeCategory(body.category, body.name);
   if (body.quantity !== undefined) updates.quantity = body.quantity;
   if ("amount" in body) updates.amount = body.amount ?? null;
   if (body.expiration_date !== undefined) updates.expiration_date = body.expiration_date;

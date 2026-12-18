@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { usePantry } from "@/context/PantryContext";
 import { PantryItem } from "@/lib/types";
 import { fetchShelfLife, pickShelfLifeDays } from "@/lib/shelfLife";
-import { PANTRY_CATEGORIES, CATEGORY_NAMES, getCategory, normalizeCategory } from "@/lib/categories";
+import { PANTRY_CATEGORIES, CATEGORY_NAMES, getCategory, normalizeCategory, hasWord } from "@/lib/categories";
 import Image from "next/image";
 import {
   Trash2, PackageOpen, Package, Pencil, FlaskConical,
@@ -30,6 +30,13 @@ type EditForm = {
 
 // Item-level emoji — checks name keywords, falls back to category emoji
 const ITEM_EMOJI_MAP: [string[], string][] = [
+  // Checked first: names that contain a food word but aren't that food
+  [["foil", "plastic wrap", "food wrap", "cling", "parchment", "wax paper", "paper towel", "napkin", "trash bag", "ziploc"], "🧻"],
+  [["baking mix", "cake mix", "pancake mix", "sprinkle", "sugar", "flour", "frosting"], "🧁"],
+  [["dumpling", "dumplin", "gyoza", "potsticker"], "🥟"],
+  [["cinnamon", "cajun", "spice", "seasoning", "chipotle", "paprika", "cumin", "oregano", "turmeric", "nutmeg"], "🧂"],
+  [["pumpkin"],                             "🎃"],
+  [["sesame oil", "vegetable oil", "canola oil", "avocado oil", "coconut oil"], "🫙"],
   // Fruit
   [["strawberry", "strawberries"],          "🍓"],
   [["blueberry", "blueberries"],            "🫐"],
@@ -113,13 +120,12 @@ const ITEM_EMOJI_MAP: [string[], string][] = [
   [["mustard"],                             "🫙"],
   [["mayonnaise", "mayo"],                  "🫙"],
   [["soy sauce", "tamari"],                 "🫙"],
-  [["olive", "olives", "olive oil", "oil"],  "🫒"],
+  [["olive", "olives", "olive oil"],         "🫒"],
   [["vinegar"],                             "🫙"],
   [["salsa"],                               "🍅"],
   [["peanut butter", "almond butter"],      "🥜"],
   [["maple syrup", "syrup"],                "🍯"],
   // Pantry staples
-  [["sugar", "brown sugar"],                "🍬"],
   [["salt"],                                "🧂"],
   [["coffee", "espresso"],                  "☕"],
   [["tea"],                                 "🍵"],
@@ -139,12 +145,26 @@ const ITEM_EMOJI_MAP: [string[], string][] = [
   [["smoothie"],                            "🥤"],
 ];
 
+// What kind of food it is. Where it's kept (fridge, freezer, shelf) is shown
+// separately, as a tag and a filter, so frozen chicken is still meat.
+function itemCategory(item: PantryItem): string {
+  return normalizeCategory(item.category, item.name);
+}
+
+type StorageFilter = "all" | PantryItem["location"];
+const STORAGE_FILTERS: { value: StorageFilter; label: string }[] = [
+  { value: "all",     label: "All" },
+  { value: "fridge",  label: "Fridge" },
+  { value: "freezer", label: "❄ Freezer" },
+  { value: "pantry",  label: "Shelf" },
+];
+
 function getItemEmoji(name: string, category: string): string {
   const lower = name.toLowerCase();
   for (const [keywords, emoji] of ITEM_EMOJI_MAP) {
-    if (keywords.some((k) => lower.includes(k))) return emoji;
+    if (keywords.some((k) => hasWord(lower, k))) return emoji;
   }
-  return getCategory(normalizeCategory(category)).emoji;
+  return getCategory(normalizeCategory(category, name)).emoji;
 }
 
 export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
@@ -155,6 +175,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
   const [usingId,          setUsingId]          = useState<string | null>(null);
   const [tappedId,         setTappedId]         = useState<string | null>(null);
   const [search,           setSearch]           = useState("");
+  const [storage,          setStorage]          = useState<StorageFilter>("all");
   const [customPct,        setCustomPct]        = useState("");
   const [expiryWarningDays, setExpiryWarningDays] = useState<number>(3);
 
@@ -249,7 +270,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
   const startEdit = (item: PantryItem) => {
     setEditingId(item.id);
     setEditForm({
-      name: item.name, category: normalizeCategory(item.category), quantity: item.quantity,
+      name: item.name, category: normalizeCategory(item.category, item.name), quantity: item.quantity,
       amount: item.amount ?? "", expiration_date: item.expiration_date.split("T")[0],
       location: item.location,
     });
@@ -293,7 +314,10 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
   }
 
   const q = search.trim().toLowerCase();
-  const filteredItems = q ? items.filter(i => i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q)) : items;
+  const filteredItems = items
+    .filter(i => storage === "all" || i.location === storage)
+    .filter(i => !q || i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q));
+  const storageCount = (f: StorageFilter) => f === "all" ? items.length : items.filter(i => i.location === f).length;
 
   // Partition items
   const expiredItems = filteredItems.filter(i => getUrgency(i.expiration_date).level === "expired");
@@ -304,7 +328,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
     .map(category => ({
       category,
       list: activeItems
-        .filter(i => normalizeCategory(i.category) === category.name)
+        .filter(i => itemCategory(i) === category.name)
         .sort((a, b) => {
           const ua = getUrgency(a.expiration_date), ub = getUrgency(b.expiration_date);
           return URGENCY_ORDER[ua.level] !== URGENCY_ORDER[ub.level]
@@ -370,7 +394,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
                 style={{ background: "#f5f3ef", border: "1px solid #bfc9c3", color: "#1b1c1a" }}
               >
                 <option value="fridge">Fridge</option>
-                <option value="pantry">Pantry</option>
+                <option value="pantry">Shelf</option>
                 <option value="freezer">Freezer</option>
               </select>
             </div>
@@ -412,9 +436,12 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
         </span>
 
         <div className="flex-1 min-w-0">
-          <p className={`text-sm font-medium capitalize truncate ${level === "expired" ? "line-through text-foreground/40" : "text-foreground"}`}>
-            {item.name}
-            {item.opened && <span className="ml-1.5 text-[11px] font-normal normal-case text-amber-700">· opened</span>}
+          <p className="flex items-center gap-1.5 min-w-0 text-sm">
+            <span className={`font-medium capitalize truncate ${level === "expired" ? "line-through text-foreground/40" : "text-foreground"}`}>{item.name}</span>
+            {item.location === "freezer" && (
+              <span className="flex-shrink-0 text-[11px] font-medium text-sky-700 bg-sky-50 border border-sky-100 rounded-full px-1.5 py-px">❄ Freezer</span>
+            )}
+            {item.opened && <span className="flex-shrink-0 text-[11px] text-amber-700">· opened</span>}
           </p>
           {isShared && item.added_by_name && (
             <p className="text-[11px] text-foreground/45 leading-tight">added by {item.added_by_name}</p>
@@ -497,7 +524,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
     })
     .sort((a, b) => getUrgency(a.expiration_date).days - getUrgency(b.expiration_date).days);
   const allExpired = items.filter(i => getUrgency(i.expiration_date).level === "expired");
-  const categoryCount = new Set(items.map(i => normalizeCategory(i.category))).size;
+  const categoryCount = new Set(items.map(itemCategory)).size;
 
   const cap = (name: string) => name.replace(/\b\w/g, c => c.toUpperCase());
   const insightHeadline = useSoon.length === 0
@@ -591,9 +618,30 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
         )}
       </div>
 
+      {/* ── Where it's kept ── */}
+      <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5" role="group" aria-label="Show items kept in">
+        {STORAGE_FILTERS.map(({ value, label }) => {
+          const on = storage === value;
+          const count = storageCount(value);
+          if (value !== "all" && count === 0) return null;
+          return (
+            <button
+              key={value}
+              onClick={() => setStorage(value)}
+              aria-pressed={on}
+              className={`flex-shrink-0 text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary/30 ${on ? "bg-[#003527] text-white border-[#003527]" : "bg-card text-muted-foreground border-foreground/10 hover:text-foreground"}`}
+            >
+              {label} <span className={on ? "text-white/70" : "text-foreground/40"}>{count}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* ── Category cards ── */}
       {sections.length === 0 && expiredItems.length === 0 && (
-        <p className="text-sm text-muted-foreground text-center py-8">Nothing matches &ldquo;{search}&rdquo;.</p>
+        <p className="text-sm text-muted-foreground text-center py-8">
+          {q ? <>Nothing matches &ldquo;{search}&rdquo;.</> : "Nothing kept here."}
+        </p>
       )}
       {sections.map(({ category, list }) => {
         const isCollapsed = collapsed.has(category.name) && !q;
