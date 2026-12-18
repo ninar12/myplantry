@@ -145,6 +145,11 @@ const ITEM_EMOJI_MAP: [string[], string][] = [
   [["smoothie"],                            "🥤"],
 ];
 
+// Anything kept in the freezer shows under Frozen, whatever kind of food it is.
+function itemCategory(item: PantryItem): string {
+  return item.location === "freezer" ? "Frozen" : normalizeCategory(item.category, item.name);
+}
+
 function getItemEmoji(name: string, category: string): string {
   const lower = name.toLowerCase();
   for (const [keywords, emoji] of ITEM_EMOJI_MAP) {
@@ -310,7 +315,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
     .map(category => ({
       category,
       list: activeItems
-        .filter(i => normalizeCategory(i.category, i.name) === category.name)
+        .filter(i => itemCategory(i) === category.name)
         .sort((a, b) => {
           const ua = getUrgency(a.expiration_date), ub = getUrgency(b.expiration_date);
           return URGENCY_ORDER[ua.level] !== URGENCY_ORDER[ub.level]
@@ -503,7 +508,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
     })
     .sort((a, b) => getUrgency(a.expiration_date).days - getUrgency(b.expiration_date).days);
   const allExpired = items.filter(i => getUrgency(i.expiration_date).level === "expired");
-  const categoryCount = new Set(items.map(i => normalizeCategory(i.category, i.name))).size;
+  const categoryCount = new Set(items.map(itemCategory)).size;
 
   const cap = (name: string) => name.replace(/\b\w/g, c => c.toUpperCase());
   const insightHeadline = useSoon.length === 0
