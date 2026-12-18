@@ -205,7 +205,7 @@ export default function GroceryList() {
   const mainCategories = categoryEntries.slice(0, 2);
 
   return (
-    <div className="flex flex-col lg:flex-row gap-6 items-start">
+    <div className="flex flex-col lg:flex-row gap-6 lg:items-start">
 
       {/* ── LEFT MAIN AREA ── */}
       <div className="flex-1 min-w-0 flex flex-col gap-5">
@@ -225,7 +225,7 @@ export default function GroceryList() {
             <AutoAddToggle on={autoAdd} onToggle={toggleAutoAdd} />
           </div>
           <div className="p-5 flex flex-col gap-3">
-            <form onSubmit={handleSubmit} className="flex gap-2">
+            <form onSubmit={handleSubmit} className="flex flex-wrap sm:flex-nowrap gap-2">
               <input
                 type="text"
                 value={name}
@@ -237,20 +237,20 @@ export default function GroceryList() {
                   }
                 }}
                 placeholder="Add a new item to your list..."
-                className="flex-1 px-4 py-2.5 rounded-xl text-sm outline-none transition-all"
+                className="basis-full sm:basis-auto sm:flex-1 min-w-0 px-4 py-2.5 rounded-xl text-base sm:text-sm outline-none transition-all"
                 style={{ background: "#f5f3ef", border: "1px solid #bfc9c3", color: "#1b1c1a" }}
                 onFocus={e => (e.target.style.borderColor = "#2b6954")}
                 onBlur={e => (e.target.style.borderColor = "#bfc9c3")}
               />
               <div
-                className="flex items-center gap-1 px-3 rounded-xl"
+                className="flex-1 sm:flex-none min-w-0 flex items-center gap-1 px-3 rounded-xl"
                 style={{ background: "#f5f3ef", border: "1px solid #bfc9c3" }}
               >
                 <Tag className="w-3.5 h-3.5 flex-shrink-0" style={{ color: "#707974" }} />
                 <select
                   value={category}
                   onChange={e => { setCategory(e.target.value); setCategoryManuallySet(true); categoryManuallySetRef.current = true; }}
-                  className="text-sm bg-transparent outline-none cursor-pointer pr-1"
+                  className="flex-1 min-w-0 py-2.5 text-sm bg-transparent outline-none cursor-pointer pr-1"
                   style={{ color: "#404944" }}
                 >
                   {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
