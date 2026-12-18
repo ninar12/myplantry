@@ -178,7 +178,7 @@ export default function DashboardShell({
       </aside>
 
       {/* ── Main area ─────────────────────────────────────────────────── */}
-      <div className="flex-1 flex flex-col lg:ml-60 min-h-screen">
+      <div className="flex-1 min-w-0 flex flex-col lg:ml-60 min-h-screen">
         {/* Mobile top bar */}
         <header className="lg:hidden sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-[#003527]/10 px-4 py-3 flex items-center justify-between">
           <Link
