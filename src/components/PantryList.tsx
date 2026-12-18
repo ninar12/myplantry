@@ -422,7 +422,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
         </div>
 
         {(item.amount || qty) && (
-          <span className="text-xs text-muted-foreground flex-shrink-0 whitespace-nowrap truncate max-w-[35%]">
+          <span className="text-xs text-muted-foreground text-right break-words max-w-[40%]">
             {[item.amount, qty].filter(Boolean).join(" ")}
           </span>
         )}
