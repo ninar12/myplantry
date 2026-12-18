@@ -145,10 +145,19 @@ const ITEM_EMOJI_MAP: [string[], string][] = [
   [["smoothie"],                            "🥤"],
 ];
 
-// Anything kept in the freezer shows under Frozen, whatever kind of food it is.
+// What kind of food it is. Where it's kept (fridge, freezer, shelf) is shown
+// separately, as a tag and a filter, so frozen chicken is still meat.
 function itemCategory(item: PantryItem): string {
-  return item.location === "freezer" ? "Frozen" : normalizeCategory(item.category, item.name);
+  return normalizeCategory(item.category, item.name);
 }
+
+type StorageFilter = "all" | PantryItem["location"];
+const STORAGE_FILTERS: { value: StorageFilter; label: string }[] = [
+  { value: "all",     label: "All" },
+  { value: "fridge",  label: "Fridge" },
+  { value: "freezer", label: "❄ Freezer" },
+  { value: "pantry",  label: "Shelf" },
+];
 
 function getItemEmoji(name: string, category: string): string {
   const lower = name.toLowerCase();
@@ -166,6 +175,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
   const [usingId,          setUsingId]          = useState<string | null>(null);
   const [tappedId,         setTappedId]         = useState<string | null>(null);
   const [search,           setSearch]           = useState("");
+  const [storage,          setStorage]          = useState<StorageFilter>("all");
   const [customPct,        setCustomPct]        = useState("");
   const [expiryWarningDays, setExpiryWarningDays] = useState<number>(3);
 
@@ -304,7 +314,10 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
   }
 
   const q = search.trim().toLowerCase();
-  const filteredItems = q ? items.filter(i => i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q)) : items;
+  const filteredItems = items
+    .filter(i => storage === "all" || i.location === storage)
+    .filter(i => !q || i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q));
+  const storageCount = (f: StorageFilter) => f === "all" ? items.length : items.filter(i => i.location === f).length;
 
   // Partition items
   const expiredItems = filteredItems.filter(i => getUrgency(i.expiration_date).level === "expired");
@@ -381,7 +394,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
                 style={{ background: "#f5f3ef", border: "1px solid #bfc9c3", color: "#1b1c1a" }}
               >
                 <option value="fridge">Fridge</option>
-                <option value="pantry">Pantry</option>
+                <option value="pantry">Shelf</option>
                 <option value="freezer">Freezer</option>
               </select>
             </div>
@@ -423,9 +436,12 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
         </span>
 
         <div className="flex-1 min-w-0">
-          <p className={`text-sm font-medium capitalize truncate ${level === "expired" ? "line-through text-foreground/40" : "text-foreground"}`}>
-            {item.name}
-            {item.opened && <span className="ml-1.5 text-[11px] font-normal normal-case text-amber-700">· opened</span>}
+          <p className="flex items-center gap-1.5 min-w-0 text-sm">
+            <span className={`font-medium capitalize truncate ${level === "expired" ? "line-through text-foreground/40" : "text-foreground"}`}>{item.name}</span>
+            {item.location === "freezer" && (
+              <span className="flex-shrink-0 text-[11px] font-medium text-sky-700 bg-sky-50 border border-sky-100 rounded-full px-1.5 py-px">❄ Freezer</span>
+            )}
+            {item.opened && <span className="flex-shrink-0 text-[11px] text-amber-700">· opened</span>}
           </p>
           {isShared && item.added_by_name && (
             <p className="text-[11px] text-foreground/45 leading-tight">added by {item.added_by_name}</p>
@@ -602,9 +618,30 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
         )}
       </div>
 
+      {/* ── Where it's kept ── */}
+      <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5" role="group" aria-label="Show items kept in">
+        {STORAGE_FILTERS.map(({ value, label }) => {
+          const on = storage === value;
+          const count = storageCount(value);
+          if (value !== "all" && count === 0) return null;
+          return (
+            <button
+              key={value}
+              onClick={() => setStorage(value)}
+              aria-pressed={on}
+              className={`flex-shrink-0 text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary/30 ${on ? "bg-[#003527] text-white border-[#003527]" : "bg-card text-muted-foreground border-foreground/10 hover:text-foreground"}`}
+            >
+              {label} <span className={on ? "text-white/70" : "text-foreground/40"}>{count}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* ── Category cards ── */}
       {sections.length === 0 && expiredItems.length === 0 && (
-        <p className="text-sm text-muted-foreground text-center py-8">Nothing matches &ldquo;{search}&rdquo;.</p>
+        <p className="text-sm text-muted-foreground text-center py-8">
+          {q ? <>Nothing matches &ldquo;{search}&rdquo;.</> : "Nothing kept here."}
+        </p>
       )}
       {sections.map(({ category, list }) => {
         const isCollapsed = collapsed.has(category.name) && !q;
