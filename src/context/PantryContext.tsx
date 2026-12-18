@@ -31,6 +31,7 @@ interface PantryContextType {
   markGroceryBought: (id: string) => Promise<void>
   // Check or uncheck an item on the list without moving it to the pantry.
   setGroceryBought: (id: string, bought: boolean) => void
+  updateGroceryItem: (id: string, updates: Partial<Pick<GroceryItem, "name" | "category" | "quantity">>) => Promise<void>
   checkPantryDuplicate: (name: string) => PantryItem | null
   toggleOpened: (id: string) => void
   savedRecipes: SavedRecipe[]
@@ -254,6 +255,20 @@ export function PantryProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  const updateGroceryItem = async (id: string, updates: Partial<Pick<GroceryItem, "name" | "category" | "quantity">>) => {
+    const previous = groceryItems.find((i) => i.id === id)
+    setGroceryItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...updates } : i)))
+    const res = await fetch(`/api/grocery?id=${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    }).catch(() => null)
+    // Put the old values back if the save didn't land, so the list matches the database.
+    if ((!res || !res.ok) && previous) {
+      setGroceryItems((prev) => prev.map((i) => (i.id === id ? previous : i)))
+    }
+  }
+
   const markGroceryBought = async (id: string) => {
     const groceryItem = groceryItems.find((i) => i.id === id)
     if (!groceryItem) return
@@ -326,6 +341,7 @@ export function PantryProvider({ children }: { children: ReactNode }) {
         removeGroceryItem,
         markGroceryBought,
         setGroceryBought,
+        updateGroceryItem,
         checkPantryDuplicate,
         toggleOpened,
         savedRecipes,

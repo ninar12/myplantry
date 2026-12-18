@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, useId } from "react";
 import { usePantry } from "@/context/PantryContext";
 import { fetchShelfLife } from "@/lib/shelfLife";
 import Image from "next/image";
 import {
   Plus, Tag, Trash2, Loader2, CheckCircle2,
   AlertCircle, Apple, Beef, Milk, Package, PackagePlus, Wheat, Archive, Layers,
+  Pencil, Check, X, Minus,
 } from "lucide-react";
 
 const AUTO_ADD_KEY = "plantry-grocery-auto-add";
@@ -72,7 +73,13 @@ const CATEGORY_COLOR: Record<string, { bg: string; icon: string }> = {
 };
 
 export default function GroceryList() {
-  const { groceryItems, addGroceryItem, removeGroceryItem, markGroceryBought, setGroceryBought, checkPantryDuplicate } = usePantry();
+  const { groceryItems, addGroceryItem, removeGroceryItem, markGroceryBought, setGroceryBought, updateGroceryItem, checkPantryDuplicate } = usePantry();
+  // One item open for editing at a time, across every section on the page.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const saveEdit = (id: string, updates: GroceryEdit) => {
+    setEditingId(null);
+    updateGroceryItem(id, updates);
+  };
   // Auto-add: checking an item off moves it straight into the pantry, so there's
   // nothing left to enter after unloading the bags. Off: checked items wait in
   // "In Cart" and go to the pantry only when you tap Add. Kept per device.
@@ -315,6 +322,9 @@ export default function GroceryList() {
               movingIds={movingIds}
               onCheck={handleCheck}
               onRemove={removeGroceryItem}
+              editingId={editingId}
+              onEdit={setEditingId}
+              onSaveEdit={saveEdit}
             />
           );
         })}
@@ -334,6 +344,9 @@ export default function GroceryList() {
                 movingIds={movingIds}
                 onCheck={handleCheck}
                 onRemove={removeGroceryItem}
+                editingId={editingId}
+                onEdit={setEditingId}
+                onSaveEdit={saveEdit}
               />
             );
           })}
@@ -342,7 +355,7 @@ export default function GroceryList() {
         {/* Bought / completed on mobile */}
         {boughtItems.length > 0 && (
           <div className="lg:hidden">
-            <BoughtSection boughtItems={boughtItems} movingIds={movingIds} onRemove={removeGroceryItem} onUncheck={id => setGroceryBought(id, false)} onAddToPantry={moveToPantry} onAddAll={addAllToPantry} />
+            <BoughtSection boughtItems={boughtItems} movingIds={movingIds} onRemove={removeGroceryItem} onUncheck={id => setGroceryBought(id, false)} onAddToPantry={moveToPantry} onAddAll={addAllToPantry} editingId={editingId} onEdit={setEditingId} onSaveEdit={saveEdit} />
           </div>
         )}
       </div>
@@ -406,6 +419,9 @@ export default function GroceryList() {
                 movingIds={movingIds}
                 onCheck={handleCheck}
                 onRemove={removeGroceryItem}
+                editingId={editingId}
+                onEdit={setEditingId}
+                onSaveEdit={saveEdit}
               />
             );
           })}
@@ -414,7 +430,7 @@ export default function GroceryList() {
         {/* Completed items */}
         {boughtItems.length > 0 && (
           <div className="hidden lg:block">
-            <BoughtSection boughtItems={boughtItems} movingIds={movingIds} onRemove={removeGroceryItem} onUncheck={id => setGroceryBought(id, false)} onAddToPantry={moveToPantry} onAddAll={addAllToPantry} />
+            <BoughtSection boughtItems={boughtItems} movingIds={movingIds} onRemove={removeGroceryItem} onUncheck={id => setGroceryBought(id, false)} onAddToPantry={moveToPantry} onAddAll={addAllToPantry} editingId={editingId} onEdit={setEditingId} onSaveEdit={saveEdit} />
           </div>
         )}
 
@@ -441,7 +457,7 @@ export default function GroceryList() {
 // ── Sub-components ──
 
 function CategorySection({
-  cat, catItems, Icon, colors, movingIds, onCheck, onRemove,
+  cat, catItems, Icon, colors, movingIds, onCheck, onRemove, editingId, onEdit, onSaveEdit,
 }: {
   cat: string;
   catItems: ReturnType<typeof usePantry>["groceryItems"];
@@ -450,6 +466,9 @@ function CategorySection({
   movingIds: Set<string>;
   onCheck: (id: string) => void;
   onRemove: (id: string) => void;
+  editingId: string | null;
+  onEdit: (id: string | null) => void;
+  onSaveEdit: (id: string, updates: GroceryEdit) => void;
 }) {
   return (
     <div className="rounded-2xl overflow-hidden" style={{ background: "#ffffff", border: "1px solid #e4e2de" }}>
@@ -477,7 +496,9 @@ function CategorySection({
             className="group flex items-center gap-3 px-5 py-3.5 transition-colors"
             style={{ borderBottom: idx < catItems.length - 1 ? "1px solid #f5f3ef" : "none" }}
           >
-            {movingIds.has(item.id) ? (
+            {editingId === item.id ? (
+              <EditGroceryItem item={item} onSave={updates => onSaveEdit(item.id, updates)} onCancel={() => onEdit(null)} />
+            ) : movingIds.has(item.id) ? (
               <div className="flex items-center gap-2 flex-1">
                 <Loader2 className="w-4 h-4 animate-spin" style={{ color: "#2b6954" }} />
                 <span className="text-sm italic" style={{ color: "#707974" }}>Moving to pantry...</span>
@@ -491,12 +512,27 @@ function CategorySection({
                   style={{ borderColor: "#bfc9c3" }}
                   aria-label={`Mark ${item.name} as bought`}
                 />
-                <span
-                  className="flex-1 text-sm font-medium capitalize"
-                  style={{ color: "#1b1c1a", fontFamily: "var(--font-plus-jakarta), sans-serif" }}
+                <button
+                  type="button"
+                  onClick={() => onEdit(item.id)}
+                  className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                  aria-label={`Edit ${item.name}`}
                 >
-                  {item.name}
-                </span>
+                  <span
+                    className="min-w-0 truncate text-sm font-medium capitalize"
+                    style={{ color: "#1b1c1a", fontFamily: "var(--font-plus-jakarta), sans-serif" }}
+                  >
+                    {item.name}
+                  </span>
+                  <QuantityBadge quantity={item.quantity} />
+                </button>
+                <button
+                  onClick={() => onEdit(item.id)}
+                  className="p-1.5 rounded-lg text-[#bfc9c3] hover:text-[#003527] hover:bg-[#f5f3ef] lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 transition-all"
+                  aria-label={`Edit ${item.name} details`}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
                 <button
                   onClick={() => onRemove(item.id)}
                   className="p-1.5 rounded-lg lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 transition-all"
@@ -546,7 +582,7 @@ function AutoAddToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) 
 }
 
 function BoughtSection({
-  boughtItems, movingIds, onRemove, onUncheck, onAddToPantry, onAddAll,
+  boughtItems, movingIds, onRemove, onUncheck, onAddToPantry, onAddAll, editingId, onEdit, onSaveEdit,
 }: {
   boughtItems: ReturnType<typeof usePantry>["groceryItems"];
   movingIds: Set<string>;
@@ -554,6 +590,9 @@ function BoughtSection({
   onUncheck: (id: string) => void;
   onAddToPantry: (id: string) => void;
   onAddAll: () => void;
+  editingId: string | null;
+  onEdit: (id: string | null) => void;
+  onSaveEdit: (id: string, updates: GroceryEdit) => void;
 }) {
   const anyMoving = boughtItems.some(i => movingIds.has(i.id));
   return (
@@ -579,7 +618,9 @@ function BoughtSection({
             className="group flex items-center gap-3 px-5 py-3"
             style={{ borderBottom: idx < boughtItems.length - 1 ? "1px solid #e4e2de" : "none" }}
           >
-            {movingIds.has(item.id) ? (
+            {editingId === item.id ? (
+              <EditGroceryItem item={item} onSave={updates => onSaveEdit(item.id, updates)} onCancel={() => onEdit(null)} />
+            ) : movingIds.has(item.id) ? (
               <div className="flex items-center gap-2 flex-1 py-1">
                 <Loader2 className="w-4 h-4 animate-spin" style={{ color: "#2b6954" }} />
                 <span className="text-sm italic" style={{ color: "#707974" }}>Moving to pantry...</span>
@@ -593,9 +634,17 @@ function BoughtSection({
                 >
                   <CheckCircle2 className="w-5 h-5" style={{ color: "#2b6954" }} />
                 </button>
-                <span className="flex-1 min-w-0 text-sm capitalize line-through truncate" style={{ color: "#8a938e" }}>
-                  {item.name}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => onEdit(item.id)}
+                  className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                  aria-label={`Edit ${item.name}`}
+                >
+                  <span className="min-w-0 text-sm capitalize line-through truncate" style={{ color: "#8a938e" }}>
+                    {item.name}
+                  </span>
+                  <QuantityBadge quantity={item.quantity} />
+                </button>
                 <button
                   onClick={() => onAddToPantry(item.id)}
                   className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#003527] bg-white border border-[#e4e2de] hover:border-[#2b6954]/40 transition-colors"
@@ -617,5 +666,112 @@ function BoughtSection({
         ))}
       </div>
     </div>
+  );
+}
+
+type GroceryEdit = { name: string; category: string; quantity: number };
+
+function QuantityBadge({ quantity }: { quantity: number }) {
+  if (!quantity || quantity <= 1) return null;
+  return (
+    <span className="flex-shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#cce6d9] text-[#003527]">
+      ×{quantity}
+    </span>
+  );
+}
+
+// Inline editor that replaces a row while it's open. Enter saves, Escape cancels.
+function EditGroceryItem({
+  item, onSave, onCancel,
+}: {
+  item: ReturnType<typeof usePantry>["groceryItems"][number];
+  onSave: (updates: GroceryEdit) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(item.name);
+  const [quantity, setQuantity] = useState(item.quantity > 0 ? item.quantity : 1);
+  // Older rows may carry a category outside today's list; keep it selectable.
+  const categories = CATEGORIES.includes(item.category) ? CATEGORIES : [...CATEGORIES, item.category || "Other"];
+  const [category, setCategory] = useState(item.category || "Other");
+  // The In Cart list renders twice (phone and desktop layouts), so ids must be per-instance.
+  const uid = useId();
+
+  const save = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!name.trim()) return;
+    onSave({ name: name.trim(), category, quantity });
+  };
+
+  const fieldClass = "rounded-xl border border-[#bfc9c3] bg-[#f5f3ef] text-[#1b1c1a] outline-none focus:border-[#2b6954] focus:ring-2 focus:ring-[#2b6954]/20 transition-colors";
+
+  return (
+    <form
+      onSubmit={save}
+      onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); onCancel(); } }}
+      className="flex-1 min-w-0 flex flex-col gap-2 py-0.5"
+      aria-label={`Edit ${item.name}`}
+    >
+      <label className="sr-only" htmlFor={`grocery-name-${uid}`}>Item name</label>
+      <input
+        id={`grocery-name-${uid}`}
+        type="text"
+        value={name}
+        onChange={e => setName(e.target.value)}
+        autoFocus
+        className={`${fieldClass} w-full px-3 py-2 text-base sm:text-sm`}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className={`${fieldClass} flex items-center`} role="group" aria-label="Quantity">
+          <button
+            type="button"
+            onClick={() => setQuantity(q => Math.max(1, q - 1))}
+            disabled={quantity <= 1}
+            className="p-2 text-[#404944] disabled:opacity-30"
+            aria-label="Less"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </button>
+          <span className="w-6 text-center text-sm font-semibold tabular-nums" aria-live="polite">{quantity}</span>
+          <button
+            type="button"
+            onClick={() => setQuantity(q => q + 1)}
+            className="p-2 text-[#404944]"
+            aria-label="More"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <div className={`${fieldClass} flex-1 min-w-[8rem] flex items-center gap-1 px-3`}>
+          <Tag className="w-3.5 h-3.5 flex-shrink-0 text-[#707974]" />
+          <label className="sr-only" htmlFor={`grocery-category-${uid}`}>Category</label>
+          <select
+            id={`grocery-category-${uid}`}
+            value={category}
+            onChange={e => setCategory(e.target.value)}
+            className="flex-1 min-w-0 py-2 text-sm bg-transparent outline-none cursor-pointer text-[#404944]"
+          >
+            {categories.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+        <div className="flex items-center gap-1.5 ml-auto">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold text-[#404944] bg-white border border-[#e4e2de] hover:bg-[#f5f3ef] transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!name.trim()}
+            className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold text-white bg-[#003527] hover:opacity-90 active:scale-[0.98] disabled:opacity-40 transition-all"
+          >
+            <Check className="w-3.5 h-3.5" />
+            Save
+          </button>
+        </div>
+      </div>
+    </form>
   );
 }

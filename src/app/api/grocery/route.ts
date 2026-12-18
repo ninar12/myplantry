@@ -72,9 +72,28 @@ export async function PATCH(req: NextRequest) {
   const userId = await getOrCreateUser(session.user.email, session.user.name);
   const body = await req.json();
 
+  // Only touch the fields the client sent, so checking an item off can't wipe an
+  // edit and an edit can't un-check an item.
+  const updates: Record<string, unknown> = {};
+  if (typeof body.bought === "boolean") updates.bought = body.bought;
+  if (typeof body.name === "string") {
+    const name = body.name.trim();
+    if (!name) return NextResponse.json({ error: "Name can't be empty" }, { status: 400 });
+    updates.name = name;
+  }
+  if (typeof body.category === "string" && body.category.trim()) updates.category = body.category.trim();
+  if (body.quantity !== undefined) {
+    const quantity = Number(body.quantity);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      return NextResponse.json({ error: "Quantity must be more than 0" }, { status: 400 });
+    }
+    updates.quantity = quantity;
+  }
+  if (Object.keys(updates).length === 0) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+
   const { error } = await supabase
     .from("grocery_items")
-    .update({ bought: body.bought })
+    .update(updates)
     .eq("id", id)
     .eq("user_id", userId);
 
