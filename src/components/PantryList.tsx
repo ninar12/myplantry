@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { usePantry } from "@/context/PantryContext";
 import { PantryItem } from "@/lib/types";
 import { fetchShelfLife, pickShelfLifeDays } from "@/lib/shelfLife";
-import { PANTRY_CATEGORIES, CATEGORY_NAMES, getCategory, normalizeCategory } from "@/lib/categories";
+import { PANTRY_CATEGORIES, CATEGORY_NAMES, getCategory, normalizeCategory, hasWord } from "@/lib/categories";
 import Image from "next/image";
 import {
   Trash2, PackageOpen, Package, Pencil, FlaskConical,
@@ -30,6 +30,13 @@ type EditForm = {
 
 // Item-level emoji — checks name keywords, falls back to category emoji
 const ITEM_EMOJI_MAP: [string[], string][] = [
+  // Checked first: names that contain a food word but aren't that food
+  [["foil", "plastic wrap", "food wrap", "cling", "parchment", "wax paper", "paper towel", "napkin", "trash bag", "ziploc"], "🧻"],
+  [["baking mix", "cake mix", "pancake mix", "sprinkle", "sugar", "flour", "frosting"], "🧁"],
+  [["dumpling", "dumplin", "gyoza", "potsticker"], "🥟"],
+  [["cinnamon", "cajun", "spice", "seasoning", "chipotle", "paprika", "cumin", "oregano", "turmeric", "nutmeg"], "🧂"],
+  [["pumpkin"],                             "🎃"],
+  [["sesame oil", "vegetable oil", "canola oil", "avocado oil", "coconut oil"], "🫙"],
   // Fruit
   [["strawberry", "strawberries"],          "🍓"],
   [["blueberry", "blueberries"],            "🫐"],
@@ -113,13 +120,12 @@ const ITEM_EMOJI_MAP: [string[], string][] = [
   [["mustard"],                             "🫙"],
   [["mayonnaise", "mayo"],                  "🫙"],
   [["soy sauce", "tamari"],                 "🫙"],
-  [["olive", "olives", "olive oil", "oil"],  "🫒"],
+  [["olive", "olives", "olive oil"],         "🫒"],
   [["vinegar"],                             "🫙"],
   [["salsa"],                               "🍅"],
   [["peanut butter", "almond butter"],      "🥜"],
   [["maple syrup", "syrup"],                "🍯"],
   // Pantry staples
-  [["sugar", "brown sugar"],                "🍬"],
   [["salt"],                                "🧂"],
   [["coffee", "espresso"],                  "☕"],
   [["tea"],                                 "🍵"],
@@ -142,9 +148,9 @@ const ITEM_EMOJI_MAP: [string[], string][] = [
 function getItemEmoji(name: string, category: string): string {
   const lower = name.toLowerCase();
   for (const [keywords, emoji] of ITEM_EMOJI_MAP) {
-    if (keywords.some((k) => lower.includes(k))) return emoji;
+    if (keywords.some((k) => hasWord(lower, k))) return emoji;
   }
-  return getCategory(normalizeCategory(category)).emoji;
+  return getCategory(normalizeCategory(category, name)).emoji;
 }
 
 export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
@@ -249,7 +255,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
   const startEdit = (item: PantryItem) => {
     setEditingId(item.id);
     setEditForm({
-      name: item.name, category: normalizeCategory(item.category), quantity: item.quantity,
+      name: item.name, category: normalizeCategory(item.category, item.name), quantity: item.quantity,
       amount: item.amount ?? "", expiration_date: item.expiration_date.split("T")[0],
       location: item.location,
     });
@@ -304,7 +310,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
     .map(category => ({
       category,
       list: activeItems
-        .filter(i => normalizeCategory(i.category) === category.name)
+        .filter(i => normalizeCategory(i.category, i.name) === category.name)
         .sort((a, b) => {
           const ua = getUrgency(a.expiration_date), ub = getUrgency(b.expiration_date);
           return URGENCY_ORDER[ua.level] !== URGENCY_ORDER[ub.level]
@@ -497,7 +503,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
     })
     .sort((a, b) => getUrgency(a.expiration_date).days - getUrgency(b.expiration_date).days);
   const allExpired = items.filter(i => getUrgency(i.expiration_date).level === "expired");
-  const categoryCount = new Set(items.map(i => normalizeCategory(i.category))).size;
+  const categoryCount = new Set(items.map(i => normalizeCategory(i.category, i.name))).size;
 
   const cap = (name: string) => name.replace(/\b\w/g, c => c.toUpperCase());
   const insightHeadline = useSoon.length === 0

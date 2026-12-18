@@ -3,6 +3,7 @@
 import { useState, useMemo, useRef, useEffect, useId } from "react";
 import { usePantry } from "@/context/PantryContext";
 import { fetchShelfLife } from "@/lib/shelfLife";
+import { normalizeCategory } from "@/lib/categories";
 import Image from "next/image";
 import {
   Plus, Tag, Trash2, Loader2, CheckCircle2,
@@ -38,17 +39,19 @@ function classifyItem(name: string): string {
   return best?.category ?? "Other";
 }
 
-// /api/shelf-life classifies against a broader, AI-backed 9-value taxonomy (see the
-// prompt in src/app/api/shelf-life/route.ts) — map it down to this list's categories.
-const SHELF_LIFE_CATEGORY_MAP: Record<string, string> = {
+// /api/shelf-life classifies against the pantry's category list (src/lib/categories.ts,
+// also used in its prompt). Map that down to this list's categories.
+const PANTRY_TO_GROCERY: Record<string, string> = {
   "Produce": "Produce",
-  "Dairy": "Dairy",
-  "Meat & Seafood": "Meat",
+  "Dairy & Eggs": "Dairy",
+  "Meat, Fish & Tofu": "Meat",
   "Grains & Bread": "Grains",
   "Canned & Jarred": "Canned Goods",
-  "Condiments": "Pantry",
-  "Beverages": "Pantry",
-  "Pantry Staples": "Pantry",
+  "Baking & Spices": "Pantry",
+  "Sauces & Oils": "Pantry",
+  "Snacks & Drinks": "Pantry",
+  "Frozen": "Other",
+  "Household": "Other",
   "Other": "Other",
 };
 
@@ -127,7 +130,7 @@ export default function GroceryList() {
     classifyDebounceRef.current = setTimeout(async () => {
       const data = await fetchShelfLife(itemName);
       if (!data || token !== classifyTokenRef.current || categoryManuallySetRef.current) return;
-      setCategory(SHELF_LIFE_CATEGORY_MAP[data.category ?? "Other"] ?? "Other");
+      setCategory(PANTRY_TO_GROCERY[normalizeCategory(data.category, itemName)] ?? "Other");
     }, 500);
   };
 
