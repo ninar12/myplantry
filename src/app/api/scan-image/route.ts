@@ -1,4 +1,4 @@
-import { CATEGORY_PROMPT_LIST, normalizeCategory } from "@/lib/categories";
+import { CATEGORY_PROMPT_LIST, normalizeCategory, storageFor } from "@/lib/categories";
 import { NextRequest, NextResponse } from "next/server";
 import { parseAiJsonArray } from "@/lib/parseAiResponse";
 import { getServerSession } from "next-auth";
@@ -154,10 +154,11 @@ async function runScan(
       category: normalizeCategory(typeof entry.category === "string" ? entry.category : null, name),
       quantity,
       expiration_date: new Date(now + shelfLifeDays * 24 * 60 * 60 * 1000).toISOString(),
-      location:
-        entry.location === "pantry" || entry.location === "freezer"
-          ? entry.location
-          : "fridge",
+      location: storageFor(
+        name,
+        entry.location === "pantry" || entry.location === "freezer" ? entry.location : "fridge",
+        typeof entry.category === "string" ? entry.category : null,
+      ),
     }];
   });
 

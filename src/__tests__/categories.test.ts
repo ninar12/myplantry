@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeCategory, CATEGORY_NAMES } from "@/lib/categories";
+import { normalizeCategory, CATEGORY_NAMES, storageFor } from "@/lib/categories";
 
 describe("normalizeCategory — old AI category names", () => {
   it.each([
@@ -71,5 +71,22 @@ describe("normalizeCategory — sorting by item name", () => {
   it("keeps a category picked from the list, even if the name suggests another", () => {
     expect(normalizeCategory("Snacks & Drinks", "Chocolate Chips")).toBe("Snacks & Drinks");
     expect(normalizeCategory("Produce", "White beans")).toBe("Produce");
+  });
+});
+
+describe("storageFor", () => {
+  it("puts anything that says frozen in the freezer", () => {
+    expect(storageFor("Frozen Peas", "fridge")).toBe("freezer");
+    expect(storageFor("frozen dumplins", "pantry")).toBe("freezer");
+    expect(storageFor("Trader Joe's FROZEN mango", "fridge", "produce")).toBe("freezer");
+  });
+  it("uses a category that works out to Frozen", () => {
+    expect(storageFor("Pork Gyoza", "fridge", "frozen")).toBe("freezer");
+    expect(storageFor("Vanilla ice cream", "fridge", "dairy")).toBe("freezer");
+  });
+  it("keeps the chosen place otherwise", () => {
+    expect(storageFor("Chicken", "fridge", "meat")).toBe("fridge");
+    expect(storageFor("Defrosted shrimp", "fridge")).toBe("fridge");
+    expect(storageFor("Rice", "pantry")).toBe("pantry");
   });
 });

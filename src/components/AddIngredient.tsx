@@ -5,6 +5,7 @@ import { Plus, Sparkles, Calendar, AlertTriangle, PackageOpen, Refrigerator, Pac
 import { usePantry } from "@/context/PantryContext";
 import { PantryItem } from "@/lib/types";
 import { fetchShelfLife, pickShelfLifeDays } from "@/lib/shelfLife";
+import { storageFor } from "@/lib/categories";
 
 type ExpiryMode = "auto" | "manual";
 type Location = "fridge" | "pantry" | "freezer";
@@ -105,7 +106,11 @@ export default function AddIngredient() {
           <input
             type="text"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              // "Frozen peas", "frozen dumplings"… belong in the freezer
+              if (storageFor(e.target.value, location) === "freezer") setLocation("freezer");
+            }}
             onFocus={() => setExpanded(true)}
             placeholder="e.g. Tomato, Milk, Chicken..."
             className="w-full pl-4 pr-12 py-3 rounded-lg border border-[#003527]/20 bg-[#f5f3ef] outline-none focus:ring-2 focus:ring-[#2b6954] focus:border-transparent transition-all placeholder:text-gray-400 text-[#003527] font-medium text-sm"

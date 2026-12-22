@@ -5,6 +5,7 @@ import { Camera, ReceiptText, PencilLine, ChevronLeft, ChevronRight, Loader2, Sp
 import { usePantry } from "@/context/PantryContext";
 import PhotoUploadStub from "@/components/PhotoUploadStub";
 import { fetchShelfLife, pickShelfLifeDays, StorageLocation } from "@/lib/shelfLife";
+import { storageFor } from "@/lib/categories";
 
 type BulkMode = "image" | "receipt" | "manual";
 
@@ -80,14 +81,15 @@ export default function BulkAddIngredients({
         // the item — we just fall back to defaults instead of the unverified
         // (all-undefined) fields a failure response would otherwise produce.
         const data = await fetchShelfLife(name);
-        const days = data ? pickShelfLifeDays(data, location, false) : 7;
+        const itemLocation = storageFor(name, location, data?.category);
+        const days = data ? pickShelfLifeDays(data, itemLocation, false) : 7;
         await addItem({
           name,
           category: data?.category ?? "Other",
           quantity: 1,
           opened: false,
           expiration_date: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
-          location,
+          location: itemLocation,
         });
         added.push(name);
       } catch {

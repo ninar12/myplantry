@@ -134,3 +134,16 @@ export function getCategory(name: string): PantryCategory {
 
 /** For AI prompts: the allowed names, pipe-separated. */
 export const CATEGORY_PROMPT_LIST = CATEGORY_NAMES.join(" | ");
+
+type StorageLocation = "fridge" | "pantry" | "freezer";
+
+/**
+ * Where a new item should be kept. Anything that says it's frozen ("Frozen
+ * Peas", or a category that works out to Frozen, like gyoza or ice cream)
+ * goes in the freezer; otherwise the chosen location is kept.
+ */
+export function storageFor(name: string, location: StorageLocation, rawCategory?: string | null): StorageLocation {
+  if (hasWord(name.toLowerCase(), "frozen")) return "freezer";
+  if (rawCategory !== undefined && normalizeCategory(rawCategory, name) === "Frozen") return "freezer";
+  return location;
+}
