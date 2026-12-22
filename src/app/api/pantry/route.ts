@@ -1,4 +1,4 @@
-import { normalizeCategory } from "@/lib/categories";
+import { normalizeCategory, storageFor } from "@/lib/categories";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       amount: body.amount ?? null,
       opened: body.opened ?? false,
       expiration_date: body.expiration_date,
-      location: body.location ?? "fridge",
+      location: storageFor(String(body.name ?? ""), body.location ?? "fridge", body.category),
     })
     .select()
     .single();

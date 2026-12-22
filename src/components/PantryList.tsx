@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { usePantry } from "@/context/PantryContext";
 import { PantryItem } from "@/lib/types";
 import { fetchShelfLife, pickShelfLifeDays } from "@/lib/shelfLife";
-import { PANTRY_CATEGORIES, CATEGORY_NAMES, getCategory, normalizeCategory, hasWord } from "@/lib/categories";
+import { PANTRY_CATEGORIES, CATEGORY_NAMES, getCategory, normalizeCategory, hasWord, storageFor } from "@/lib/categories";
 import Image from "next/image";
 import {
   Trash2, PackageOpen, Package, Pencil, FlaskConical,
@@ -347,7 +347,7 @@ export default function PantryList({ onCook }: { onCook?: () => void } = {}) {
         <div key={item.id} className="px-4 py-4 border-t border-foreground/5 first:border-t-0 bg-background/50" style={{ background: "#ffffff", border: "1px solid #bfc9c3" }}>
           <div className="grid grid-cols-2 gap-2.5 mb-3">
             {[
-              { key: "name",            label: "Name",    type: "text", value: editForm.name,            onChange: (v: string) => { setEditForm(f => ({ ...f, name: v })); recalcExpiryDebounced(v, editForm.location, items.find(i => i.id === editingId)?.opened ?? false); } },
+              { key: "name",            label: "Name",    type: "text", value: editForm.name,            onChange: (v: string) => { const loc = storageFor(v, editForm.location); setEditForm(f => ({ ...f, name: v, location: loc })); recalcExpiryDebounced(v, loc, items.find(i => i.id === editingId)?.opened ?? false); } },
               { key: "amount",          label: "Amount",  type: "text", value: editForm.amount,          onChange: (v: string) => setEditForm(f => ({ ...f, amount: v })), placeholder: "e.g. 500g" },
               { key: "expiration_date", label: "Expires", type: "date", value: editForm.expiration_date, onChange: (v: string) => setEditForm(f => ({ ...f, expiration_date: v })) },
             ].map(({ key, label: lbl, type, value, onChange, placeholder }) => (

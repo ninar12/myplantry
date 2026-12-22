@@ -8,6 +8,7 @@ import React, {
   ReactNode,
 } from "react"
 import { PantryItem, GroceryItem, Recipe, SavedRecipe } from "@/lib/types"
+import { storageFor } from "@/lib/categories"
 
 interface PantryContextType {
   items: PantryItem[]
@@ -276,12 +277,13 @@ export function PantryProvider({ children }: { children: ReactNode }) {
     // Get shelf life from AI then add to pantry
     let expiration_date: string
     const cat = groceryItem.category?.toLowerCase() ?? ""
-    const storageLocation: "fridge" | "pantry" | "freezer" = cat.includes("frozen")
+    const guessedLocation: "fridge" | "pantry" | "freezer" = cat.includes("frozen")
       ? "freezer"
       : cat.includes("pantry") || cat.includes("canned") ||
         cat.includes("condiment") || cat.includes("jarred") || cat.includes("staple")
         ? "pantry"
         : "fridge"
+    const storageLocation = storageFor(groceryItem.name, guessedLocation, groceryItem.category)
     try {
       const res = await fetch("/api/shelf-life", {
         method: "POST",
