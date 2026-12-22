@@ -3,14 +3,15 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Sparkles, Trash2, Loader2 } from "lucide-react";
-import { SavedRecipe } from "@/lib/types";
+import { CookedUpdate, SavedRecipe } from "@/lib/types";
 import { usePantry } from "@/context/PantryContext";
+import { CookedRating } from "@/components/CookedRating";
 import { RecipeIngredients, useLiveMatch } from "@/components/RecipeIngredients";
 
 export default function RecipeDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { removeSavedRecipe } = usePantry();
+  const { removeSavedRecipe, updateSavedRecipe } = usePantry();
   const [recipe, setRecipe] = useState<SavedRecipe | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -30,6 +31,12 @@ export default function RecipeDetailPage() {
   }, [id]);
 
   const liveMatch = useLiveMatch(recipe?.ingredients ?? []);
+
+  const handleCookedUpdate = async (updates: CookedUpdate) => {
+    const updated = await updateSavedRecipe(id, updates);
+    if (updated) setRecipe(updated);
+    return updated !== null;
+  };
 
   const handleDelete = () => {
     removeSavedRecipe(id);
@@ -136,6 +143,8 @@ export default function RecipeDetailPage() {
                 ))}
               </ol>
             </div>
+
+            <CookedRating recipe={recipe} onUpdate={handleCookedUpdate} />
 
             {/* Delete */}
             <div style={{ borderTop: "1px solid #f5f3ef", paddingTop: "1.25rem" }}>

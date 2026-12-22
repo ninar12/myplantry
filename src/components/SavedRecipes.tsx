@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { usePantry } from "@/context/PantryContext";
 import { pantryMatch } from "@/lib/ingredientMatch";
 import Image from "next/image";
-import { Trash2, Sparkles, X, Search, Link, FileText, Loader2 } from "lucide-react";
+import { Trash2, Sparkles, Star, X, Search, Link, FileText, Loader2 } from "lucide-react";
 
 type ImportTab = "url" | "text";
 
@@ -427,6 +427,14 @@ export default function SavedRecipes() {
                   </p>
                   <p className="text-xs mb-2.5" style={{ color: "#707974" }}>
                     {recipe.ingredients.length} ingredients
+                    {!!recipe.cooked_count && <> · cooked {recipe.cooked_count === 1 ? "once" : `${recipe.cooked_count} times`}</>}
+                    {!!recipe.cooked_count && !!recipe.rating && (
+                      <span className="whitespace-nowrap">
+                        {" · "}
+                        <Star className="inline w-3 h-3 -mt-0.5 fill-primary text-primary" aria-hidden="true" /> {recipe.rating}
+                        <span className="sr-only"> out of 5 stars</span>
+                      </span>
+                    )}
                   </p>
 
                   <div className="flex flex-wrap gap-1">

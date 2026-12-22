@@ -42,6 +42,9 @@ create table if not exists saved_recipes (
   ingredients jsonb not null default '[]',
   instructions jsonb not null default '[]',
   match_percentage int,
+  cooked_count int not null default 0 check (cooked_count >= 0),
+  last_cooked_at timestamptz,
+  rating smallint check (rating between 1 and 5),
   created_at timestamptz default now()
 );
 
