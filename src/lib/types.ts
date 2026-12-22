@@ -41,5 +41,10 @@ export interface SavedRecipe {
   ingredients: string[];
   instructions: string[];
   match_percentage?: number;
+  cooked_count?: number;
+  last_cooked_at?: string | null;
+  rating?: number | null; // 1 to 5
   created_at: string;
 }
+
+export type CookedUpdate = Partial<Pick<SavedRecipe, "cooked_count" | "last_cooked_at" | "rating">>;

@@ -7,7 +7,7 @@ import React, {
   useEffect,
   ReactNode,
 } from "react"
-import { PantryItem, GroceryItem, Recipe, SavedRecipe } from "@/lib/types"
+import { PantryItem, GroceryItem, Recipe, SavedRecipe, CookedUpdate } from "@/lib/types"
 
 interface PantryContextType {
   items: PantryItem[]
@@ -37,6 +37,8 @@ interface PantryContextType {
   savedRecipes: SavedRecipe[]
   saveRecipe: (recipe: Recipe) => Promise<void>
   removeSavedRecipe: (id: string) => void
+  // Saves cooked/rating changes. Resolves to the saved recipe, or null if it didn't save.
+  updateSavedRecipe: (id: string, updates: CookedUpdate) => Promise<SavedRecipe | null>
 }
 
 const PantryContext = createContext<PantryContextType | undefined>(undefined)
@@ -246,6 +248,22 @@ export function PantryProvider({ children }: { children: ReactNode }) {
     fetch(`/api/recipes?id=${id}`, { method: "DELETE" })
   }
 
+  const updateSavedRecipe = async (id: string, updates: CookedUpdate): Promise<SavedRecipe | null> => {
+    try {
+      const res = await fetch(`/api/recipes?id=${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      })
+      if (!res.ok) return null
+      const { recipe } = await res.json()
+      setSavedRecipes((prev) => prev.map((r) => (r.id === id ? recipe : r)))
+      return recipe
+    } catch {
+      return null
+    }
+  }
+
   const setGroceryBought = (id: string, bought: boolean) => {
     setGroceryItems((prev) => prev.map((i) => (i.id === id ? { ...i, bought } : i)))
     fetch(`/api/grocery?id=${id}`, {
@@ -347,6 +365,7 @@ export function PantryProvider({ children }: { children: ReactNode }) {
         savedRecipes,
         saveRecipe,
         removeSavedRecipe,
+        updateSavedRecipe,
       }}>
       {children}
     </PantryContext.Provider>
